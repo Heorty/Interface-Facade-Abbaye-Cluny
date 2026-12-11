@@ -23,6 +23,8 @@
   let animFrameId = null;
   let animStartTime = performance.now();
   let lastHardwareEmit = 0;
+  let masterSavedStates = null; // Map<id, boolean> avant coupure générale
+  let masterSavedConfig = null; // data-config actif avant coupure générale
 
   function createDefaultZone(id, label, group, x, y, overrides = {}) {
     return {
@@ -418,6 +420,8 @@
 
   function applyPresetConfig(configName) {
     setAnimationMode("static");
+    masterSavedStates = null;
+    masterSavedConfig = null;
 
     document.querySelectorAll(".config-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.config === configName);
@@ -658,6 +662,11 @@
   function applyToSelection(patch) {
     if (selectedIds.size === 0) return;
 
+    if (patch.on === true) {
+      masterSavedStates = null;
+      masterSavedConfig = null;
+    }
+
     document.querySelectorAll(".config-btn").forEach((btn) => btn.classList.remove("active"));
 
     const updatedIds = [];
@@ -681,12 +690,48 @@
   }
 
   function setMasterPower(turnOn) {
-    zones.forEach((z) => {
-      z.on = turnOn;
-    });
-
     if (!turnOn) {
+      const anyOn = Array.from(zones.values()).some((z) => z.on);
+      if (anyOn) {
+        masterSavedStates = new Map();
+        zones.forEach((z) => {
+          masterSavedStates.set(z.id, z.on);
+        });
+        masterSavedConfig = document.querySelector(".config-btn.active")?.dataset.config || null;
+      }
+
+      zones.forEach((z) => {
+        z.on = false;
+      });
       document.querySelectorAll(".config-btn").forEach((btn) => btn.classList.remove("active"));
+
+      if (currentAnim === "static") {
+        renderAllStatic();
+      }
+      syncRemoteToSelection();
+      syncMasterPowerSwitch();
+      sendCommandToHardware({ type: "master_power", on: false });
+      return;
+    }
+
+    const hasSavedOn =
+      masterSavedStates && Array.from(masterSavedStates.values()).some(Boolean);
+
+    if (hasSavedOn) {
+      zones.forEach((z) => {
+        z.on = Boolean(masterSavedStates.get(z.id));
+      });
+      if (masterSavedConfig) {
+        document.querySelectorAll(".config-btn").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.config === masterSavedConfig);
+        });
+      }
+      masterSavedStates = null;
+      masterSavedConfig = null;
+    } else {
+      zones.forEach((z) => {
+        z.on = true;
+      });
     }
 
     if (currentAnim === "static") {
@@ -694,7 +739,11 @@
     }
     syncRemoteToSelection();
     syncMasterPowerSwitch();
-    sendCommandToHardware({ type: "master_power", on: turnOn });
+    sendCommandToHardware({
+      type: "master_power",
+      on: true,
+      states: Object.fromEntries(Array.from(zones.values()).map((z) => [z.id, z.on])),
+    });
   }
 
   /* ========================================================================
@@ -852,6 +901,8 @@
         } else {
           renderAllStatic();
         }
+        masterSavedStates = null;
+        masterSavedConfig = null;
         syncRemoteToSelection();
         syncMasterPowerSwitch();
         sendCommandToHardware({ type: "scenario_import", count: zones.size });
