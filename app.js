@@ -1,0 +1,890 @@
+/**
+ * Abbaye de Cluny — Prototype d'interface de pilotage 2,4 GHz
+ * Disposition fidèle à la photo (2e étage) :
+ *   10 (Aile G) - 9 (Central G) - 3 baies / 4 spots (Galerie) - 9 (Central D) - 10 (Aile D)
+ *   = 42 spots pilotables + 1 Clocher de l'Eau Bénite
+ */
+
+(() => {
+  "use strict";
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+
+  /* ========================================================================
+     1. DÉFINITION DES ZONES (42 SPOTS 2e ÉTAGE + 1 CLOCHER)
+     ======================================================================== */
+
+  const zones = new Map(); // id -> { id, label, group, x, y, on, color, brightness, contrast, cct }
+  const zoneElements = new Map(); // id -> { root, halo, pane, outline }
+  const selectedIds = new Set();
+
+  let currentAnim = "static";
+  let animSpeed = 50;
+  let animFrameId = null;
+  let animStartTime = performance.now();
+  let lastHardwareEmit = 0;
+
+  function createDefaultZone(id, label, group, x, y, overrides = {}) {
+    return {
+      id,
+      label,
+      group,
+      x,
+      y,
+      on: true,
+      color: "#FFD89B",
+      brightness: 85,
+      contrast: 75,
+      cct: 3200,
+      ...overrides,
+    };
+  }
+
+  /**
+   * Fenêtre décorative du RDC (non pilotée).
+   */
+  function createDecorativeWindow(x, y, width, height, skewDeg = 0, isArch = false) {
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("x", (-width / 2).toFixed(1));
+    rect.setAttribute("y", (-height / 2).toFixed(1));
+    rect.setAttribute("width", width.toFixed(1));
+    rect.setAttribute("height", height.toFixed(1));
+    rect.setAttribute("rx", isArch ? (width / 2).toFixed(1) : "1.5");
+    rect.setAttribute("fill", "#263142");
+    rect.setAttribute("stroke", "#64748B");
+    rect.setAttribute("stroke-width", "0.8");
+    rect.setAttribute("opacity", "0.88");
+    const transform = skewDeg !== 0
+      ? `translate(${x.toFixed(1)}, ${y.toFixed(1)}) skewY(${skewDeg})`
+      : `translate(${x.toFixed(1)}, ${y.toFixed(1)})`;
+    rect.setAttribute("transform", transform);
+    return rect;
+  }
+
+  /**
+   * Fenêtre interactive du 2e étage (ou spot individuel de la galerie centrale).
+   */
+  function createInteractivePoint(zone, width, height, skewDeg = 0, isSpot = false) {
+    const g = document.createElementNS(SVG_NS, "g");
+    g.setAttribute("class", "zone-interactive");
+    g.setAttribute("data-zone-id", zone.id);
+    g.setAttribute("tabindex", "0");
+    g.setAttribute("role", "button");
+    g.setAttribute("aria-label", zone.label);
+
+    const transform = skewDeg !== 0
+      ? `translate(${zone.x.toFixed(1)}, ${zone.y.toFixed(1)}) skewY(${skewDeg})`
+      : `translate(${zone.x.toFixed(1)}, ${zone.y.toFixed(1)})`;
+    g.setAttribute("transform", transform);
+
+    const hw = width / 2;
+    const hh = height / 2;
+
+    // Halo lumineux externe
+    const halo = document.createElementNS(SVG_NS, "ellipse");
+    halo.setAttribute("cx", "0");
+    halo.setAttribute("cy", "0");
+    halo.setAttribute("rx", (hw + (isSpot ? 9 : 8)).toFixed(1));
+    halo.setAttribute("ry", (hh + (isSpot ? 14 : 10)).toFixed(1));
+    halo.setAttribute("filter", "url(#glowSoft)");
+    halo.setAttribute("pointer-events", "none");
+
+    // Vitrage / Spot lumineux
+    const pane = document.createElementNS(SVG_NS, "rect");
+    pane.setAttribute("x", (-hw).toFixed(1));
+    pane.setAttribute("y", (-hh).toFixed(1));
+    pane.setAttribute("width", width.toFixed(1));
+    pane.setAttribute("height", height.toFixed(1));
+    pane.setAttribute("rx", isSpot ? hw.toFixed(1) : "1.8");
+    pane.setAttribute("class", "window-hit");
+
+    g.appendChild(halo);
+    g.appendChild(pane);
+
+    // Croisillons discrets pour les fenêtres classiques
+    if (!isSpot) {
+      const mullionV = document.createElementNS(SVG_NS, "line");
+      mullionV.setAttribute("x1", "0");
+      mullionV.setAttribute("y1", (-hh + 1).toFixed(1));
+      mullionV.setAttribute("x2", "0");
+      mullionV.setAttribute("y2", (hh - 1).toFixed(1));
+      mullionV.setAttribute("stroke", "#475569");
+      mullionV.setAttribute("stroke-width", "0.8");
+      mullionV.setAttribute("opacity", "0.55");
+      mullionV.setAttribute("pointer-events", "none");
+
+      const mullionH = document.createElementNS(SVG_NS, "line");
+      mullionH.setAttribute("x1", (-hw + 1).toFixed(1));
+      mullionH.setAttribute("y1", "0");
+      mullionH.setAttribute("x2", (hw - 1).toFixed(1));
+      mullionH.setAttribute("y2", "0");
+      mullionH.setAttribute("stroke", "#475569");
+      mullionH.setAttribute("stroke-width", "0.8");
+      mullionH.setAttribute("opacity", "0.55");
+      mullionH.setAttribute("pointer-events", "none");
+
+      g.appendChild(mullionV);
+      g.appendChild(mullionH);
+    }
+
+    // Contour bleu de sélection
+    const outline = document.createElementNS(SVG_NS, "rect");
+    outline.setAttribute("x", (-hw - 2.5).toFixed(1));
+    outline.setAttribute("y", (-hh - 2.5).toFixed(1));
+    outline.setAttribute("width", (width + 5).toFixed(1));
+    outline.setAttribute("height", (height + 5).toFixed(1));
+    outline.setAttribute("rx", (isSpot ? hw + 2 : 3).toFixed(1));
+    outline.setAttribute("fill", "none");
+    outline.setAttribute("stroke", "#3B82F6");
+    outline.setAttribute("stroke-width", "2.2");
+    outline.setAttribute("opacity", "0");
+    outline.setAttribute("class", "window-frame");
+    outline.setAttribute("pointer-events", "none");
+
+    g.appendChild(outline);
+    return { root: g, halo, pane, outline };
+  }
+
+  /**
+   * Place les 42 spots du 2e étage (10 - 9 - 3(4 spots) - 9 - 10) + RDC décoratif + Clocher.
+   */
+  function initFacadeGeometry() {
+    const centralGround = document.getElementById("centralGroundLayer");
+    const centralLayer = document.getElementById("centralWindowsLayer");
+    const leftGround = document.getElementById("leftGroundLayer");
+    const leftLayer = document.getElementById("leftWindowsLayer");
+    const rightGround = document.getElementById("rightGroundLayer");
+    const rightLayer = document.getElementById("rightWindowsLayer");
+
+    // ------------------------------------------------------------------
+    // 1. AILE GAUCHE (10 fenêtres au 2e étage + 10 RDC décoratives)
+    // ------------------------------------------------------------------
+    for (let col = 0; col < 10; col++) {
+      const t = 0.06 + col * 0.097;
+      const x = 158 + 172 * t;
+      const yTop = 282 + 23 * t;
+      const yMid = 382 - 6 * t;
+      const yBot = 476 - 26 * t;
+
+      const w = 11.5 - 1.5 * t;
+      const h2 = 42 - 4 * t;
+      const h1 = 46 - 4 * t;
+
+      // RDC (non piloté)
+      leftGround.appendChild(createDecorativeWindow(x, (yMid + yBot) / 2, w, h1, 2.5));
+
+      // 2e étage (piloté)
+      const id = `L${col + 1}`;
+      const zone = createDefaultZone(id, `Aile Gauche #${col + 1}`, "left", x, (yTop + yMid) / 2);
+      zones.set(id, zone);
+      const els = createInteractivePoint(zone, w, h2, -1.5, false);
+      leftLayer.appendChild(els.root);
+      zoneElements.set(id, els);
+    }
+
+    // ------------------------------------------------------------------
+    // 2. CORPS CENTRAL GAUCHE (9 fenêtres au 2e étage + 9 RDC décoratives)
+    // ------------------------------------------------------------------
+    for (let col = 0; col < 9; col++) {
+      const x = 348 + col * 29.5;
+      centralGround.appendChild(createDecorativeWindow(x, 414, 15, 44, 0));
+
+      const id = `CL${col + 1}`;
+      const zone = createDefaultZone(id, `Central Gauche #${col + 1}`, "central", x, 341);
+      zones.set(id, zone);
+      const els = createInteractivePoint(zone, 15, 42, 0, false);
+      centralLayer.appendChild(els.root);
+      zoneElements.set(id, els);
+    }
+
+    // ------------------------------------------------------------------
+    // 3. GALERIE CENTRALE (3 baies avec 4 spots au 2e étage + 3 arches RDC)
+    // ------------------------------------------------------------------
+    [627, 660, 693].forEach((x) => {
+      centralGround.appendChild(createDecorativeWindow(x, 416, 22, 48, 0, true));
+    });
+
+    const gallerySpots = [
+      { id: "CC1", label: "Galerie Baie G (Spot 1)", x: 627, y: 344 },
+      { id: "CC2", label: "Galerie Baie Centre (Spot 2)", x: 654, y: 344 },
+      { id: "CC3", label: "Galerie Baie Centre (Spot 3)", x: 666, y: 344 },
+      { id: "CC4", label: "Galerie Baie D (Spot 4)", x: 693, y: 344 },
+    ];
+
+    gallerySpots.forEach((sp) => {
+      const zone = createDefaultZone(sp.id, sp.label, "gallery", sp.x, sp.y);
+      zones.set(sp.id, zone);
+      const els = createInteractivePoint(zone, 9, 24, 0, true);
+      centralLayer.appendChild(els.root);
+      zoneElements.set(sp.id, els);
+    });
+
+    // ------------------------------------------------------------------
+    // 4. CORPS CENTRAL DROITE (9 fenêtres au 2e étage + 9 RDC décoratives)
+    // ------------------------------------------------------------------
+    for (let col = 0; col < 9; col++) {
+      const x = 736 + col * 29.5;
+      centralGround.appendChild(createDecorativeWindow(x, 414, 15, 44, 0));
+
+      const id = `CR${col + 1}`;
+      const zone = createDefaultZone(id, `Central Droite #${col + 1}`, "central", x, 341);
+      zones.set(id, zone);
+      const els = createInteractivePoint(zone, 15, 42, 0, false);
+      centralLayer.appendChild(els.root);
+      zoneElements.set(id, els);
+    }
+
+    // ------------------------------------------------------------------
+    // 5. AILE DROITE (10 fenêtres au 2e étage + 10 RDC décoratives)
+    // ------------------------------------------------------------------
+    for (let col = 0; col < 10; col++) {
+      const t = 0.06 + col * 0.097;
+      const x = 990 + 172 * t;
+      const yTop = 305 - 23 * t;
+      const yMid = 376 + 6 * t;
+      const yBot = 450 + 26 * t;
+
+      const w = 10 + 1.5 * t;
+      const h2 = 38 + 4 * t;
+      const h1 = 42 + 4 * t;
+
+      rightGround.appendChild(createDecorativeWindow(x, (yMid + yBot) / 2, w, h1, -2.5));
+
+      const id = `R${col + 1}`;
+      const zone = createDefaultZone(id, `Aile Droite #${col + 1}`, "right", x, (yTop + yMid) / 2);
+      zones.set(id, zone);
+      const els = createInteractivePoint(zone, w, h2, 1.5, false);
+      rightLayer.appendChild(els.root);
+      zoneElements.set(id, els);
+    }
+
+    // ------------------------------------------------------------------
+    // 6. CLOCHER DE L'EAU BÉNITE (1 zone dédiée)
+    // ------------------------------------------------------------------
+    const clocherZone = createDefaultZone("clocher", "Clocher de l'Eau Bénite", "clocher", 1118, 145, {
+      color: "#7C3AED",
+      brightness: 90,
+      contrast: 92,
+    });
+    zones.set("clocher", clocherZone);
+
+    zoneElements.set("clocher", {
+      root: document.getElementById("clocherGroup"),
+      halo: document.getElementById("clocherHalo"),
+      openings: document.getElementById("clocherOpenings"),
+      outline: document.getElementById("clocherSelectOutline"),
+    });
+  }
+
+  /* ========================================================================
+     2. UTILITAIRES COULEUR (HEX, RGB, HSV, KELVIN)
+     ======================================================================== */
+
+  function hexToRgb(hex) {
+    const clean = hex.replace("#", "");
+    const num = parseInt(clean, 16);
+    return {
+      r: (num >> 16) & 255,
+      g: (num >> 8) & 255,
+      b: num & 255,
+    };
+  }
+
+  function rgbToHex(r, g, b) {
+    const toHex = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0");
+    return `#${toHex(r)}${toHex(g)}${toHex(b)}`.toUpperCase();
+  }
+
+  function hsvToRgb(h, s, v) {
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let rp = 0, gp = 0, bp = 0;
+
+    if (h < 60) [rp, gp, bp] = [c, x, 0];
+    else if (h < 120) [rp, gp, bp] = [x, c, 0];
+    else if (h < 180) [rp, gp, bp] = [0, c, x];
+    else if (h < 240) [rp, gp, bp] = [0, x, c];
+    else if (h < 300) [rp, gp, bp] = [x, 0, c];
+    else [rp, gp, bp] = [c, 0, x];
+
+    return {
+      r: Math.round((rp + m) * 255),
+      g: Math.round((gp + m) * 255),
+      b: Math.round((bp + m) * 255),
+    };
+  }
+
+  function kelvinToHex(kelvin) {
+    const t = (kelvin - 2700) / (6500 - 2700);
+    const r = Math.round(255 - 15 * t);
+    const g = Math.round(212 + 34 * t);
+    const b = Math.round(150 + 105 * t);
+    return rgbToHex(r, g, b);
+  }
+
+  function computeProjectedColor(hexColor, brightnessPct, contrastPct) {
+    const { r, g, b } = hexToRgb(hexColor);
+    const satFactor = 0.25 + (contrastPct / 100) * 0.75;
+    const lum = r * 0.299 + g * 0.587 + b * 0.114;
+
+    const sr = lum + (r - lum) * satFactor;
+    const sg = lum + (g - lum) * satFactor;
+    const sb = lum + (b - lum) * satFactor;
+
+    const bFactor = Math.max(0, Math.min(1, brightnessPct / 100));
+    const coreR = Math.round(45 + (sr - 45) * bFactor);
+    const coreG = Math.round(55 + (sg - 55) * bFactor);
+    const coreB = Math.round(72 + (sb - 72) * bFactor);
+
+    return {
+      haloHex: rgbToHex(sr, sg, sb),
+      paneHex: rgbToHex(coreR, coreG, coreB),
+      haloOpacity: (0.14 + 0.8 * bFactor) * (0.55 + 0.45 * (contrastPct / 100)),
+    };
+  }
+
+  /* ========================================================================
+     3. RENDU TEMPS RÉEL SUR LE SVG
+     ======================================================================== */
+
+  function renderZone(zone, overrideState = null) {
+    const els = zoneElements.get(zone.id);
+    if (!els) return;
+
+    const isOn = overrideState ? overrideState.on : zone.on;
+    const color = overrideState ? overrideState.color : zone.color;
+    const brightness = overrideState ? overrideState.brightness : zone.brightness;
+    const contrast = overrideState ? overrideState.contrast : zone.contrast;
+
+    const isSelected = selectedIds.has(zone.id);
+    els.outline.setAttribute("opacity", isSelected ? "1" : "0");
+
+    if (zone.id === "clocher") {
+      const openings = els.openings.querySelectorAll("rect");
+      if (!isOn || brightness <= 0) {
+        els.halo.setAttribute("opacity", "0");
+        openings.forEach((op) => op.setAttribute("fill", "#1E293B"));
+      } else {
+        const proj = computeProjectedColor(color, brightness, contrast);
+        els.halo.setAttribute("fill", proj.haloHex);
+        els.halo.setAttribute("opacity", Math.min(0.85, proj.haloOpacity * 0.85).toFixed(2));
+        openings.forEach((op) => op.setAttribute("fill", proj.paneHex));
+      }
+      return;
+    }
+
+    if (!isOn || brightness <= 0) {
+      els.halo.setAttribute("opacity", "0");
+      els.pane.setAttribute("fill", "#1E293B");
+      els.pane.setAttribute("stroke", "#334155");
+      els.pane.setAttribute("stroke-width", "0.8");
+    } else {
+      const proj = computeProjectedColor(color, brightness, contrast);
+      els.halo.setAttribute("fill", proj.haloHex);
+      els.halo.setAttribute("opacity", proj.haloOpacity.toFixed(2));
+      els.pane.setAttribute("fill", proj.paneHex);
+      els.pane.setAttribute("stroke", proj.haloHex);
+      els.pane.setAttribute("stroke-width", "0.8");
+    }
+  }
+
+  function renderAllStatic() {
+    zones.forEach((zone) => renderZone(zone));
+  }
+
+  /* ========================================================================
+     4. CONFIGURATIONS PAR DÉFAUT (1 CLIC)
+     ======================================================================== */
+
+  function applyPresetConfig(configName) {
+    setAnimationMode("static");
+
+    document.querySelectorAll(".config-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.config === configName);
+    });
+
+    if (configName === "white-warm") {
+      zones.forEach((z) => {
+        Object.assign(z, { on: true, color: "#FFD89B", brightness: 85, contrast: 75, cct: 3200 });
+      });
+    } else if (configName === "white-pure") {
+      zones.forEach((z) => {
+        Object.assign(z, { on: true, color: "#F8FAFC", brightness: 90, contrast: 20, cct: 6000 });
+      });
+    } else if (configName === "tricolor-center") {
+      zones.forEach((z) => {
+        if (z.id === "CC1") {
+          Object.assign(z, { on: true, color: "#2563EB", brightness: 95, contrast: 95 });
+        } else if (z.id === "CC2" || z.id === "CC3") {
+          Object.assign(z, { on: true, color: "#F8FAFC", brightness: 95, contrast: 20, cct: 6000 });
+        } else if (z.id === "CC4") {
+          Object.assign(z, { on: true, color: "#DC2626", brightness: 95, contrast: 95 });
+        } else {
+          Object.assign(z, { on: true, color: "#FFF4E0", brightness: 85, contrast: 45, cct: 3800 });
+        }
+      });
+    } else if (configName === "event-clocher") {
+      zones.forEach((z) => {
+        if (z.id === "clocher") {
+          Object.assign(z, { on: true, color: "#7C3AED", brightness: 95, contrast: 95 });
+        } else {
+          Object.assign(z, { on: true, color: "#FFD89B", brightness: 85, contrast: 75, cct: 3200 });
+        }
+      });
+    }
+
+    renderAllStatic();
+    syncRemoteToSelection();
+    sendCommandToHardware({ type: "preset_config", config: configName });
+  }
+
+  /* ========================================================================
+     5. MOTEUR D'ANIMATIONS
+     ======================================================================== */
+
+  function interpolateHex(hexA, hexB, t) {
+    const a = hexToRgb(hexA);
+    const b = hexToRgb(hexB);
+    return rgbToHex(
+      a.r + (b.r - a.r) * t,
+      a.g + (b.g - a.g) * t,
+      a.b + (b.b - a.b) * t
+    );
+  }
+
+  function stepAnimation(now) {
+    if (currentAnim === "static") {
+      animFrameId = null;
+      return;
+    }
+
+    const elapsedSec = (now - animStartTime) / 1000;
+    const speedMult = 0.35 + (animSpeed / 100) * 2.4;
+
+    zones.forEach((zone) => {
+      if (!zone.on) {
+        renderZone(zone);
+        return;
+      }
+
+      const normX = (zone.x - 150) / 1020;
+
+      if (currentAnim === "wave") {
+        const phase = elapsedSec * speedMult * 2.2 - normX * Math.PI * 2.4;
+        const wave = 0.25 + 0.75 * ((Math.sin(phase) + 1) / 2);
+        renderZone(zone, {
+          on: true,
+          color: zone.color,
+          brightness: Math.round(zone.brightness * wave),
+          contrast: zone.contrast,
+        });
+      } else if (currentAnim === "breath") {
+        const breath = 0.2 + 0.8 * ((Math.sin(elapsedSec * speedMult * 2.0) + 1) / 2);
+        renderZone(zone, {
+          on: true,
+          color: zone.color,
+          brightness: Math.round(zone.brightness * breath),
+          contrast: zone.contrast,
+        });
+      } else if (currentAnim === "tricolor") {
+        const palette = ["#2563EB", "#F8FAFC", "#DC2626"];
+        const pos = (((normX * 1.5 - elapsedSec * speedMult * 0.35) % 3) + 3) % 3;
+        const idxA = Math.floor(pos);
+        const idxB = (idxA + 1) % 3;
+        const frac = pos - idxA;
+        const color = interpolateHex(palette[idxA], palette[idxB], frac);
+        renderZone(zone, {
+          on: true,
+          color,
+          brightness: zone.brightness,
+          contrast: Math.max(70, zone.contrast),
+        });
+      }
+    });
+
+    animFrameId = requestAnimationFrame(stepAnimation);
+  }
+
+  function setAnimationMode(mode) {
+    currentAnim = mode;
+    animStartTime = performance.now();
+
+    document.querySelectorAll(".anim-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.anim === mode);
+    });
+
+    const labels = {
+      static: "Statique",
+      wave: "Vague horizontale",
+      breath: "Respiration",
+      tricolor: "Dégradé tricolore",
+    };
+    document.getElementById("animStatusPill").textContent = labels[mode] || "Statique";
+
+    if (animFrameId) {
+      cancelAnimationFrame(animFrameId);
+      animFrameId = null;
+    }
+
+    if (mode === "static") {
+      renderAllStatic();
+    } else {
+      animFrameId = requestAnimationFrame(stepAnimation);
+    }
+
+    sendCommandToHardware({ type: "animation", mode, speed: animSpeed });
+  }
+
+  /* ========================================================================
+     6. SÉLECTION ET SYNCHRONISATION TÉLÉCOMMANDE
+     ======================================================================== */
+
+  function selectGroup(groupName) {
+    selectedIds.clear();
+    if (groupName === "all") {
+      zones.forEach((z) => selectedIds.add(z.id));
+    } else if (groupName === "central") {
+      zones.forEach((z) => {
+        if (z.group === "central" || z.group === "gallery") selectedIds.add(z.id);
+      });
+    } else if (groupName === "gallery") {
+      zones.forEach((z) => {
+        if (z.group === "gallery") selectedIds.add(z.id);
+      });
+    } else if (groupName === "wings") {
+      zones.forEach((z) => {
+        if (z.group === "left" || z.group === "right") selectedIds.add(z.id);
+      });
+    } else if (groupName === "clocher") {
+      selectedIds.add("clocher");
+    }
+
+    updateQuickSelectChips(groupName);
+    syncRemoteToSelection();
+    if (currentAnim === "static") renderAllStatic();
+  }
+
+  function updateQuickSelectChips(activeGroup = null) {
+    document.querySelectorAll(".chip-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.select === activeGroup);
+    });
+  }
+
+  function syncRemoteToSelection() {
+    const badge = document.getElementById("selectionBadge");
+    const targetLabel = document.getElementById("remoteTargetLabel");
+    const powerSwitch = document.getElementById("powerSwitch");
+    const brightnessSlider = document.getElementById("brightnessSlider");
+    const contrastSlider = document.getElementById("contrastSlider");
+    const colorReadout = document.getElementById("colorReadout");
+
+    const count = selectedIds.size;
+    if (count === 0) {
+      badge.textContent = "Aucune sélection";
+      targetLabel.textContent = "Cliquez sur une fenêtre ou le clocher";
+      return;
+    }
+
+    const firstId = selectedIds.values().next().value;
+    const ref = zones.get(firstId);
+
+    if (count === 1) {
+      badge.textContent = ref.label;
+      targetLabel.textContent = ref.label;
+    } else if (count === zones.size) {
+      badge.textContent = `Toute la façade (${count} zones)`;
+      targetLabel.textContent = "42 spots + Clocher";
+    } else {
+      badge.textContent = `${count} zones sélectionnées`;
+      targetLabel.textContent = `Multi-sélection (${count} zones)`;
+    }
+
+    powerSwitch.checked = ref.on;
+    brightnessSlider.value = ref.brightness;
+    contrastSlider.value = ref.contrast;
+    document.getElementById("brightnessReadout").textContent = `${ref.brightness} %`;
+    document.getElementById("contrastReadout").textContent = `${ref.contrast} %`;
+    colorReadout.textContent = ref.color;
+    document.getElementById("cctSlider").value = ref.cct;
+    document.getElementById("cctReadout").textContent = `${ref.cct} K`;
+  }
+
+  function applyToSelection(patch) {
+    if (selectedIds.size === 0) return;
+
+    document.querySelectorAll(".config-btn").forEach((btn) => btn.classList.remove("active"));
+
+    const updatedIds = [];
+    selectedIds.forEach((id) => {
+      const z = zones.get(id);
+      if (!z) return;
+      Object.assign(z, patch);
+      updatedIds.push(id);
+      if (currentAnim === "static") renderZone(z);
+    });
+
+    syncRemoteToSelection();
+    sendCommandToHardware({ type: "zone_update", targets: updatedIds, patch });
+  }
+
+  /* ========================================================================
+     7. ROUE CHROMATIQUE RGB (CANVAS)
+     ======================================================================== */
+
+  function initColorWheel() {
+    const canvas = document.getElementById("colorWheel");
+    const ctx = canvas.getContext("2d");
+    const cursor = document.getElementById("wheelCursor");
+    const size = canvas.width;
+    const radius = size / 2;
+
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x - radius;
+        const dy = y - radius;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        const idx = (y * size + x) * 4;
+
+        if (dist <= radius) {
+          const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 180;
+          const sat = dist / radius;
+          const rgb = hsvToRgb(angle, sat, 1);
+          data[idx] = rgb.r;
+          data[idx + 1] = rgb.g;
+          data[idx + 2] = rgb.b;
+          data[idx + 3] = 255;
+        } else {
+          data[idx + 3] = 0;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    let dragging = false;
+
+    function pickFromEvent(e) {
+      const rect = canvas.getBoundingClientRect();
+      const cx = rect.width / 2;
+      const cy = rect.height / 2;
+      let dx = e.clientX - rect.left - cx;
+      let dy = e.clientY - rect.top - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+
+      if (dist > cx) {
+        dx = (dx / dist) * cx;
+        dy = (dy / dist) * cy;
+      }
+
+      cursor.style.left = `${cx + dx}px`;
+      cursor.style.top = `${cy + dy}px`;
+
+      const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 180;
+      const sat = Math.min(1, Math.sqrt(dx * dx + dy * dy) / cx);
+      const rgb = hsvToRgb(angle, sat, 1);
+      const hex = rgbToHex(rgb.r, rgb.g, rgb.b);
+
+      applyToSelection({ color: hex, on: true });
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      dragging = true;
+      canvas.setPointerCapture(e.pointerId);
+      pickFromEvent(e);
+    });
+
+    canvas.addEventListener("pointermove", (e) => {
+      if (dragging) pickFromEvent(e);
+    });
+
+    canvas.addEventListener("pointerup", () => {
+      dragging = false;
+    });
+  }
+
+  /* ========================================================================
+     8. IMPORT / EXPORT JSON & PONT MATÉRIEL ESP32
+     ======================================================================== */
+
+  function sendCommandToHardware(payload) {
+    const packet = {
+      timestamp: Date.now(),
+      protocol: "2.4GHz-sim",
+      ...payload,
+    };
+
+    console.debug("[ESP32 TX]", packet);
+
+    const now = performance.now();
+    if (now - lastHardwareEmit > 80) {
+      lastHardwareEmit = now;
+      const statusEl = document.getElementById("hardwareStatus");
+      statusEl.classList.add("tx");
+      setTimeout(() => statusEl.classList.remove("tx"), 140);
+    }
+  }
+
+  function exportScenarioJson() {
+    const scenario = {
+      version: 2,
+      monument: "Abbaye de Cluny (2e etage 10-9-3(4)-9-10 + Clocher)",
+      exportedAt: new Date().toISOString(),
+      animation: currentAnim,
+      speed: animSpeed,
+      zones: Array.from(zones.values()).map((z) => ({
+        id: z.id,
+        on: z.on,
+        color: z.color,
+        brightness: z.brightness,
+        contrast: z.contrast,
+        cct: z.cct,
+      })),
+    };
+
+    const blob = new Blob([JSON.stringify(scenario, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "cluny-facade-scenario.json";
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
+  function importScenarioJson(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (Array.isArray(data.zones)) {
+          data.zones.forEach((item) => {
+            const target = zones.get(item.id);
+            if (!target) return;
+            if (typeof item.on === "boolean") target.on = item.on;
+            if (typeof item.color === "string") target.color = item.color;
+            if (typeof item.brightness === "number") target.brightness = item.brightness;
+            if (typeof item.contrast === "number") target.contrast = item.contrast;
+            if (typeof item.cct === "number") target.cct = item.cct;
+          });
+        }
+        if (typeof data.speed === "number") {
+          animSpeed = Math.max(10, Math.min(100, data.speed));
+          document.getElementById("speedSlider").value = animSpeed;
+          document.getElementById("speedReadout").textContent = `${animSpeed} %`;
+        }
+        if (typeof data.animation === "string") {
+          setAnimationMode(data.animation);
+        } else {
+          renderAllStatic();
+        }
+        syncRemoteToSelection();
+        sendCommandToHardware({ type: "scenario_import", count: zones.size });
+      } catch (err) {
+        alert("Fichier JSON invalide.");
+        console.error(err);
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  /* ========================================================================
+     9. BRANCHEMENT DES ÉVÉNEMENTS UI
+     ======================================================================== */
+
+  function bindEvents() {
+    document.getElementById("clunySvg").addEventListener("click", (e) => {
+      const target = e.target.closest(".zone-interactive");
+      if (!target) return;
+
+      const id = target.dataset.zoneId;
+      const multi = e.ctrlKey || e.metaKey;
+
+      if (multi) {
+        if (selectedIds.has(id)) selectedIds.delete(id);
+        else selectedIds.add(id);
+      } else {
+        selectedIds.clear();
+        selectedIds.add(id);
+      }
+
+      updateQuickSelectChips(null);
+      syncRemoteToSelection();
+      if (currentAnim === "static") renderAllStatic();
+    });
+
+    document.querySelectorAll(".chip-btn").forEach((btn) => {
+      btn.addEventListener("click", () => selectGroup(btn.dataset.select));
+    });
+
+    document.querySelectorAll(".config-btn").forEach((btn) => {
+      btn.addEventListener("click", () => applyPresetConfig(btn.dataset.config));
+    });
+
+    document.getElementById("powerSwitch").addEventListener("change", (e) => {
+      applyToSelection({ on: e.target.checked });
+    });
+
+    document.getElementById("cctSlider").addEventListener("input", (e) => {
+      const kelvin = Number(e.target.value);
+      const hex = kelvinToHex(kelvin);
+      applyToSelection({ color: hex, cct: kelvin, on: true });
+    });
+
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        applyToSelection({ color: btn.dataset.color, on: true });
+      });
+    });
+
+    document.getElementById("brightnessSlider").addEventListener("input", (e) => {
+      const val = Number(e.target.value);
+      document.getElementById("brightnessReadout").textContent = `${val} %`;
+      applyToSelection({ brightness: val });
+    });
+
+    document.getElementById("contrastSlider").addEventListener("input", (e) => {
+      const val = Number(e.target.value);
+      document.getElementById("contrastReadout").textContent = `${val} %`;
+      applyToSelection({ contrast: val });
+    });
+
+    document.querySelectorAll(".anim-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.anim;
+        if (mode !== "static" && currentAnim === mode) {
+          setAnimationMode("static");
+        } else {
+          setAnimationMode(mode);
+        }
+      });
+    });
+
+    document.getElementById("speedSlider").addEventListener("input", (e) => {
+      animSpeed = Number(e.target.value);
+      document.getElementById("speedReadout").textContent = `${animSpeed} %`;
+      sendCommandToHardware({ type: "animation_speed", speed: animSpeed });
+    });
+
+    document.getElementById("btnExport").addEventListener("click", exportScenarioJson);
+    const fileInput = document.getElementById("fileImportInput");
+    document.getElementById("btnImport").addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+      if (e.target.files && e.target.files[0]) {
+        importScenarioJson(e.target.files[0]);
+        fileInput.value = "";
+      }
+    });
+  }
+
+  /* ========================================================================
+     INITIALISATION
+     ======================================================================== */
+
+  initFacadeGeometry();
+  initColorWheel();
+  bindEvents();
+  selectGroup("all");
+  applyPresetConfig("event-clocher");
+})();

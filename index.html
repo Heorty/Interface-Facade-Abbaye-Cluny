@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Abbaye de Cluny — Pilotage Éclairage Façade</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- En-tête minimaliste -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1>Abbaye de Cluny</h1>
+        <span class="brand-subtitle">Pilotage Façade (2e étage · 42 spots) &amp; Clocher</span>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="hardware-status" id="hardwareStatus" title="Prêt pour liaison ESP32 (simulation locale)">
+          <span class="status-led"></span>
+          <span>2,4 GHz · Simulé</span>
+        </div>
+        <button type="button" class="btn-ghost" id="btnImport" title="Importer un scénario JSON">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          Importer
+        </button>
+        <button type="button" class="btn-ghost" id="btnExport" title="Exporter la configuration JSON">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="7 10 12 15 17 10" />
+            <line x1="12" y1="15" x2="12" y2="3" />
+          </svg>
+          Exporter
+        </button>
+        <input type="file" id="fileImportInput" accept=".json,application/json" hidden />
+      </div>
+    </header>
+
+    <!-- Grille principale : Visualisation SVG + Télécommande 2,4 GHz -->
+    <main class="workspace">
+      <!-- Carte Visualisation Façade -->
+      <section class="card facade-card" aria-label="Schéma interactif de la façade">
+        <div class="facade-toolbar">
+          <div class="quick-select-group" role="group" aria-label="Sélection rapide de zones">
+            <button type="button" class="chip-btn" data-select="all">Tout</button>
+            <button type="button" class="chip-btn" data-select="central">Corps central (22)</button>
+            <button type="button" class="chip-btn" data-select="gallery">Galerie 4 spots</button>
+            <button type="button" class="chip-btn" data-select="wings">Ailes (20)</button>
+            <button type="button" class="chip-btn" data-select="clocher">Clocher</button>
+          </div>
+          <div class="selection-hint">
+            <span id="selectionBadge" class="selection-badge">Aucune sélection</span>
+            <span class="hint-key">Ctrl/Cmd + clic : multi-sélection</span>
+          </div>
+        </div>
+
+        <div class="svg-stage">
+          <!-- Schéma fidèle à Dimension facade.pdf :
+               Aile G (10) - Central G (9) - Galerie centrale (3 baies / 4 spots) - Central D (9) - Aile D (10) + Clocher -->
+          <svg
+            id="clunySvg"
+            viewBox="0 0 1320 560"
+            xmlns="http://www.w3.org/2000/svg"
+            role="img"
+            aria-label="Façade en U de l'Abbaye de Cluny et Clocher de l'Eau Bénite"
+          >
+            <defs>
+              <!-- Ciel crépusculaire -->
+              <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#182234" />
+                <stop offset="65%" stop-color="#27354D" />
+                <stop offset="100%" stop-color="#364761" />
+              </linearGradient>
+
+              <!-- Cour d'honneur (pelouse + allée centrale) -->
+              <linearGradient id="courtGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#6B7F6E" />
+                <stop offset="100%" stop-color="#4F6152" />
+              </linearGradient>
+
+              <!-- Pierre calcaire de Cluny -->
+              <linearGradient id="stoneFront" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#EAE4DA" />
+                <stop offset="100%" stop-color="#D6CEC2" />
+              </linearGradient>
+              <linearGradient id="stoneSideL" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#E2DCD2" />
+                <stop offset="100%" stop-color="#C9C1B4" />
+              </linearGradient>
+              <linearGradient id="stoneSideR" x1="1" y1="0" x2="0" y2="0">
+                <stop offset="0%" stop-color="#E2DCD2" />
+                <stop offset="100%" stop-color="#C9C1B4" />
+              </linearGradient>
+
+              <!-- Toitures ardoise/tuile sombre -->
+              <linearGradient id="roofGrad" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#343C47" />
+                <stop offset="100%" stop-color="#4A5464" />
+              </linearGradient>
+
+              <!-- Halos lumineux -->
+              <filter id="glowSoft" x="-90%" y="-90%" width="280%" height="280%">
+                <feGaussianBlur stdDeviation="6.5" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+
+              <filter id="glowTower" x="-90%" y="-90%" width="280%" height="280%">
+                <feGaussianBlur stdDeviation="16" result="blur" />
+                <feMerge>
+                  <feMergeNode in="blur" />
+                  <feMergeNode in="SourceGraphic" />
+                </feMerge>
+              </filter>
+            </defs>
+
+            <!-- Ciel -->
+            <rect x="0" y="0" width="1320" height="450" fill="url(#skyGrad)" />
+
+            <!-- Cour d'honneur et allée centrale (comme sur la photo) -->
+            <rect x="0" y="450" width="1320" height="110" fill="url(#courtGrad)" />
+            <polygon points="622,450 698,450 740,560 580,560" fill="#B8ADA0" opacity="0.85" />
+            <rect x="330" y="450" width="660" height="14" fill="#9E9589" opacity="0.65" />
+
+            <!-- =========================================================
+                 TOURS EN ARRIÈRE-PLAN À DROITE (Photo : clocheton + Clocher de l'Eau Bénite)
+                 ========================================================= -->
+            <!-- Petit clocheton secondaire à gauche du grand clocher -->
+            <g opacity="0.92">
+              <rect x="1008" y="182" width="38" height="72" fill="#CFC7BA" stroke="#64748B" stroke-width="1" />
+              <rect x="1020" y="194" width="14" height="26" rx="7" fill="#334155" />
+              <polygon points="1004,182 1027,108 1050,182" fill="url(#roofGrad)" stroke="#475569" stroke-width="1" />
+              <line x1="1027" y1="108" x2="1027" y2="95" stroke="#CBD5E1" stroke-width="1.5" />
+            </g>
+
+            <!-- CLOCHER DE L'EAU BÉNITE (Zone interactive dédiée) -->
+            <g id="clocherGroup" class="zone-interactive" data-zone-id="clocher" tabindex="0" role="button" aria-label="Clocher de l'Eau Bénite">
+              <ellipse id="clocherHalo" cx="1118" cy="145" rx="72" ry="125" fill="#7C3AED" opacity="0.45" filter="url(#glowTower)" />
+
+              <!-- Corps octogonal massif -->
+              <polygon points="1072,225 1090,218 1090,104 1072,112" fill="#C9C1B4" stroke="#64748B" stroke-width="1.1" />
+              <rect x="1090" y="104" width="56" height="114" fill="#E4DDD2" stroke="#64748B" stroke-width="1.1" />
+              <polygon points="1146,104 1164,112 1164,225 1146,218" fill="#BDB5A8" stroke="#64748B" stroke-width="1.1" />
+
+              <!-- Corniches -->
+              <rect x="1069" y="154" width="98" height="4" fill="#B5ADA0" stroke="#64748B" stroke-width="0.8" />
+              <rect x="1069" y="102" width="98" height="5" fill="#B5ADA0" stroke="#64748B" stroke-width="0.8" />
+
+              <!-- Baies géminées du clocher -->
+              <g id="clocherOpenings">
+                <rect x="1100" y="116" width="13" height="28" rx="6.5" fill="#334155" stroke="#475569" stroke-width="1" />
+                <rect x="1123" y="116" width="13" height="28" rx="6.5" fill="#334155" stroke="#475569" stroke-width="1" />
+                <rect x="1100" y="166" width="13" height="28" rx="6.5" fill="#334155" stroke="#475569" stroke-width="1" />
+                <rect x="1123" y="166" width="13" height="28" rx="6.5" fill="#334155" stroke="#475569" stroke-width="1" />
+                <rect x="1077" y="120" width="8" height="24" rx="4" fill="#334155" />
+                <rect x="1151" y="120" width="8" height="24" rx="4" fill="#334155" />
+              </g>
+
+              <!-- Dôme / Flèche octogonale tronquée (fidèle à la photo) -->
+              <polygon points="1072,102 1094,38 1142,38 1164,102" fill="url(#roofGrad)" stroke="#475569" stroke-width="1.2" />
+              <polygon points="1090,102 1102,38 1134,38 1146,102" fill="#475569" opacity="0.55" />
+
+              <!-- Contour sélection clocher -->
+              <path
+                id="clocherSelectOutline"
+                class="selection-outline"
+                d="M1068,225 L1068,102 L1092,34 L1144,34 L1168,102 L1168,225 Z"
+                fill="none"
+                stroke="#3B82F6"
+                stroke-width="3"
+                stroke-linejoin="round"
+                opacity="0"
+              />
+            </g>
+
+            <!-- =========================================================
+                 CORPS CENTRAL (85m : 9 fenêtres G + 3 baies/4 spots + 9 fenêtres D)
+                 ========================================================= -->
+            <g id="centralBuilding">
+              <!-- Toiture centrale + cheminées -->
+              <polygon points="330,305 990,305 968,242 352,242" fill="url(#roofGrad)" stroke="#334155" stroke-width="1.2" />
+              <!-- Cheminées architecturales -->
+              <g fill="#CFC7BA" stroke="#64748B" stroke-width="0.9">
+                <rect x="385" y="218" width="9" height="32" />
+                <rect x="470" y="220" width="9" height="30" />
+                <rect x="545" y="216" width="10" height="34" />
+                <rect x="765" y="216" width="10" height="34" />
+                <rect x="840" y="220" width="9" height="30" />
+                <rect x="925" y="218" width="9" height="32" />
+              </g>
+
+              <!-- Mur principal corps central -->
+              <rect x="330" y="305" width="660" height="145" fill="url(#stoneFront)" stroke="#64748B" stroke-width="1.2" />
+
+              <!-- Avant-corps central (12m, 3 baies) -->
+              <rect x="604" y="256" width="112" height="194" fill="#EDE7DD" stroke="#94A3B8" stroke-width="1.1" />
+              <!-- Fronton triangulaire central -->
+              <polygon points="596,256 660,214 724,256" fill="#EAE4DA" stroke="#64748B" stroke-width="1.2" />
+              <polygon points="608,252 660,221 712,252" fill="#DDD5C8" stroke="#94A3B8" stroke-width="0.8" />
+
+              <!-- 3 petites baies d'attique sous le fronton (décoratives) -->
+              <rect x="622" y="266" width="16" height="26" rx="8" fill="#475569" opacity="0.85" />
+              <rect x="652" y="266" width="16" height="26" rx="8" fill="#475569" opacity="0.85" />
+              <rect x="682" y="266" width="16" height="26" rx="8" fill="#475569" opacity="0.85" />
+
+              <!-- Corniche & bandeau d'étage -->
+              <rect x="328" y="302" width="664" height="5" fill="#D2C9BC" stroke="#64748B" stroke-width="0.8" />
+              <line x1="330" y1="376" x2="990" y2="376" stroke="#94A3B8" stroke-width="1.4" />
+
+              <!-- 3 grandes baies cintrées de la galerie au 2e étage (contenant les 4 spots) -->
+              <g fill="#263142" stroke="#64748B" stroke-width="1">
+                <rect x="615" y="314" width="24" height="54" rx="12" />
+                <rect x="648" y="314" width="24" height="54" rx="12" />
+                <rect x="681" y="314" width="24" height="54" rx="12" />
+              </g>
+
+              <!-- Fenêtres décoratives du RDC (non pilotées) -->
+              <g id="centralGroundLayer"></g>
+              <!-- Calque interactif du 2e étage : 9 G + 4 spots centre + 9 D -->
+              <g id="centralWindowsLayer"></g>
+            </g>
+
+            <!-- =========================================================
+                 AILE GAUCHE EN PERSPECTIVE (40,5m : 10 fenêtres au 2e étage)
+                 ========================================================= -->
+            <g id="leftWingBuilding">
+              <!-- Pavillon d'extrémité gauche (comme sur la photo) -->
+              <polygon points="24,258 158,258 136,204 46,204" fill="url(#roofGrad)" stroke="#334155" stroke-width="1.1" />
+              <rect x="24" y="258" width="134" height="218" fill="#E3DDD3" stroke="#64748B" stroke-width="1.1" />
+              <polygon points="56,258 91,220 126,258" fill="#EAE4DA" stroke="#64748B" stroke-width="1" />
+              <!-- Grande baie du pavillon -->
+              <rect x="78" y="276" width="26" height="54" rx="13" fill="#475569" opacity="0.85" />
+              <rect x="78" y="388" width="26" height="62" rx="13" fill="#334155" opacity="0.9" />
+
+              <!-- Retour d'aile gauche en perspective (10 travées) -->
+              <polygon points="158,282 330,305 352,242 178,224" fill="url(#roofGrad)" stroke="#334155" stroke-width="1.1" />
+              <polygon points="158,282 330,305 330,450 158,476" fill="url(#stoneSideL)" stroke="#64748B" stroke-width="1.2" />
+              <line x1="158" y1="382" x2="330" y2="376" stroke="#94A3B8" stroke-width="1.4" />
+              <polygon points="156,280 330,302 330,307 156,286" fill="#D2C9BC" stroke="#64748B" stroke-width="0.8" />
+
+              <!-- RDC décoratif + 2e étage interactif (10 fenêtres) -->
+              <g id="leftGroundLayer"></g>
+              <g id="leftWindowsLayer"></g>
+            </g>
+
+            <!-- =========================================================
+                 AILE DROITE EN PERSPECTIVE (40m : 10 fenêtres au 2e étage)
+                 ========================================================= -->
+            <g id="rightWingBuilding">
+              <!-- Pavillon d'extrémité droite -->
+              <polygon points="1162,258 1296,258 1274,204 1184,204" fill="url(#roofGrad)" stroke="#334155" stroke-width="1.1" />
+              <rect x="1162" y="258" width="134" height="218" fill="#E3DDD3" stroke="#64748B" stroke-width="1.1" />
+              <polygon points="1194,258 1229,220 1264,258" fill="#EAE4DA" stroke="#64748B" stroke-width="1" />
+              <rect x="1216" y="276" width="26" height="54" rx="13" fill="#475569" opacity="0.85" />
+              <rect x="1216" y="388" width="26" height="62" rx="13" fill="#334155" opacity="0.9" />
+
+              <!-- Retour d'aile droite en perspective (10 travées) -->
+              <polygon points="990,305 1162,282 1142,224 968,242" fill="url(#roofGrad)" stroke="#334155" stroke-width="1.1" />
+              <polygon points="990,305 1162,282 1162,476 990,450" fill="url(#stoneSideR)" stroke="#64748B" stroke-width="1.2" />
+              <line x1="990" y1="376" x2="1162" y2="382" stroke="#94A3B8" stroke-width="1.4" />
+              <polygon points="990,302 1164,280 1164,286 990,307" fill="#D2C9BC" stroke="#64748B" stroke-width="0.8" />
+
+              <!-- RDC décoratif + 2e étage interactif (10 fenêtres) -->
+              <g id="rightGroundLayer"></g>
+              <g id="rightWindowsLayer"></g>
+            </g>
+
+            <!-- Ifs coniques de la cour (comme sur la photo, discrets devant le RDC) -->
+            <g fill="#233629" opacity="0.85" pointer-events="none">
+              <polygon points="334,458 348,412 362,458" />
+              <polygon points="444,458 458,414 472,458" />
+              <polygon points="560,458 574,414 588,458" />
+              <polygon points="732,458 746,414 760,458" />
+              <polygon points="848,458 862,414 876,458" />
+              <polygon points="958,458 972,412 986,458" />
+            </g>
+          </svg>
+        </div>
+
+        <!-- Configurations par défaut -->
+        <div class="presets-bar">
+          <span class="presets-bar-label">Configurations par défaut :</span>
+          <div class="presets-bar-actions" role="group" aria-label="Configurations par défaut">
+            <button type="button" class="config-btn" data-config="white-warm">
+              <span class="config-dot" style="background:#FFD89B;"></span>
+              Blanc chaud
+            </button>
+            <button type="button" class="config-btn" data-config="white-pure">
+              <span class="config-dot" style="background:#F8FAFC;"></span>
+              Blanc pur
+            </button>
+            <button type="button" class="config-btn" data-config="tricolor-center">
+              <span class="config-tricolor" aria-hidden="true"><i></i><i></i><i></i></span>
+              Tricolore au milieu + Blanc
+            </button>
+            <button type="button" class="config-btn" data-config="event-clocher">
+              <span class="config-dot" style="background:#7C3AED;"></span>
+              Blanc + Clocher violet
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Panneau Télécommande 2,4 GHz -->
+      <aside class="card remote-panel" aria-label="Télécommande 2,4 GHz">
+        <div class="remote-header">
+          <div>
+            <h2>Télécommande 2,4 GHz</h2>
+            <p id="remoteTargetLabel" class="remote-target">Sélectionnez une zone</p>
+          </div>
+          <label class="power-toggle" title="Allumer ou couper la sélection">
+            <input type="checkbox" id="powerSwitch" />
+            <span class="power-track">
+              <span class="power-text-on">ON</span>
+              <span class="power-text-off">OFF</span>
+              <span class="power-thumb"></span>
+            </span>
+          </label>
+        </div>
+
+        <!-- Sélecteur Couleur RGB + CCT -->
+        <div class="control-section">
+          <div class="section-label-row">
+            <span class="section-label">Couleur &amp; Blanc (CCT)</span>
+            <span id="colorReadout" class="value-pill">#FFD89B</span>
+          </div>
+
+          <div class="color-picker-layout">
+            <div class="wheel-wrap">
+              <canvas id="colorWheel" width="168" height="168" aria-label="Roue chromatique RGB"></canvas>
+              <span id="wheelCursor" class="wheel-cursor" aria-hidden="true"></span>
+            </div>
+
+            <div class="cct-and-presets">
+              <div class="slider-group compact">
+                <div class="slider-header">
+                  <span>Température Blanc</span>
+                  <span id="cctReadout">3200 K</span>
+                </div>
+                <input type="range" id="cctSlider" class="range-cct" min="2700" max="6500" step="50" value="3200" />
+              </div>
+
+              <div class="presets-grid" role="group" aria-label="Couleurs rapides">
+                <button type="button" class="preset-btn" data-color="#FFD89B">
+                  <span class="swatch" style="background:#FFD89B;"></span>
+                  Blanc chaud
+                </button>
+                <button type="button" class="preset-btn" data-color="#F0F6FF">
+                  <span class="swatch" style="background:#F0F6FF;"></span>
+                  Blanc froid
+                </button>
+                <button type="button" class="preset-btn" data-color="#2563EB">
+                  <span class="swatch" style="background:#2563EB;"></span>
+                  Bleu
+                </button>
+                <button type="button" class="preset-btn" data-color="#E04F16">
+                  <span class="swatch" style="background:#E04F16;"></span>
+                  Ambre
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Curseurs Luminosité et Contraste / Saturation -->
+        <div class="control-section sliders-stack">
+          <div class="slider-group">
+            <div class="slider-header">
+              <label for="brightnessSlider">Luminosité</label>
+              <span id="brightnessReadout" class="value-pill">85 %</span>
+            </div>
+            <input type="range" id="brightnessSlider" min="0" max="100" value="85" />
+          </div>
+
+          <div class="slider-group">
+            <div class="slider-header">
+              <label for="contrastSlider">Contraste / Saturation</label>
+              <span id="contrastReadout" class="value-pill">80 %</span>
+            </div>
+            <input type="range" id="contrastSlider" min="0" max="100" value="80" />
+          </div>
+        </div>
+
+        <!-- Animations intégrées -->
+        <div class="control-section">
+          <div class="section-label-row">
+            <span class="section-label">Animations</span>
+            <span id="animStatusPill" class="value-pill">Statique</span>
+          </div>
+
+          <div class="anim-grid" role="group" aria-label="Modes d'animation">
+            <button type="button" class="anim-btn active" data-anim="static">Statique</button>
+            <button type="button" class="anim-btn" data-anim="wave">Vague horizontale</button>
+            <button type="button" class="anim-btn" data-anim="breath">Respiration</button>
+            <button type="button" class="anim-btn" data-anim="tricolor">Dégradé tricolore</button>
+          </div>
+
+          <div class="slider-group compact speed-row">
+            <div class="slider-header">
+              <label for="speedSlider">Vitesse</label>
+              <span id="speedReadout" class="value-pill">50 %</span>
+            </div>
+            <input type="range" id="speedSlider" min="10" max="100" value="50" />
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
