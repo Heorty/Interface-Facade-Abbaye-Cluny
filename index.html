@@ -30,22 +30,49 @@
           <span class="status-led"></span>
           <span class="status-text">2,4 GHz · Simulé</span>
         </div>
-        <button type="button" class="btn-ghost" id="btnImport" title="Importer un scénario JSON">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
+        <button type="button" class="btn-ghost btn-icon" id="btnThemeToggle" aria-pressed="false" title="Basculer le mode nuit (terrain)">
+          <svg class="icon-moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
           </svg>
-          <span class="btn-label">Importer</span>
-        </button>
-        <button type="button" class="btn-ghost" id="btnExport" title="Exporter la configuration JSON">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
+          <svg class="icon-sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="5" />
+            <line x1="12" y1="1" x2="12" y2="3" />
+            <line x1="12" y1="21" x2="12" y2="23" />
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64" />
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78" />
+            <line x1="1" y1="12" x2="3" y2="12" />
+            <line x1="21" y1="12" x2="23" y2="12" />
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36" />
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22" />
           </svg>
-          <span class="btn-label">Exporter</span>
         </button>
+        <div class="topbar-io-wrap">
+          <button type="button" class="btn-ghost btn-more-menu" id="btnMoreMenu" aria-expanded="false" aria-haspopup="true" title="Importer / Exporter">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <circle cx="5" cy="12" r="2" />
+              <circle cx="12" cy="12" r="2" />
+              <circle cx="19" cy="12" r="2" />
+            </svg>
+          </button>
+          <div class="topbar-io-menu" id="topbarIoMenu">
+            <button type="button" class="btn-ghost" id="btnImport" title="Importer un scénario JSON">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span class="btn-label">Importer</span>
+            </button>
+            <button type="button" class="btn-ghost" id="btnExport" title="Exporter la configuration JSON">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="7 10 12 15 17 10" />
+                <line x1="12" y1="15" x2="12" y2="3" />
+              </svg>
+              <span class="btn-label">Exporter</span>
+            </button>
+          </div>
+        </div>
         <input type="file" id="fileImportInput" accept=".json,application/json" hidden />
       </div>
     </header>
@@ -64,7 +91,7 @@
             <button type="button" class="chip-btn zoom-btn" id="btnZoomToggle" aria-pressed="false">Zoom 2,5×</button>
             <div class="selection-hint">
               <span id="selectionBadge" class="selection-badge">Aucune sélection</span>
-              <span class="hint-key">Cliquer ou glisser : inverser la sélection</span>
+              <span class="hint-key">Glisser : zone · Raccourcis : Ctrl+A, Échap, Espace, Ctrl+Z</span>
             </div>
           </div>
         </div>

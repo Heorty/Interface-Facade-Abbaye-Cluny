@@ -25,6 +25,10 @@
   let lastHardwareEmit = 0;
   let masterSavedStates = null; // Map<id, boolean> avant coupure générale
   let masterSavedConfig = null; // data-config actif avant coupure générale
+  let currentZoom = 1;
+  const undoStack = [];
+  let lastUndoPushTime = 0;
+  const MAX_UNDO = 20;
 
   function createDefaultZone(id, label, group, x, y, overrides = {}) {
     return {
@@ -453,8 +457,9 @@
      4. CONFIGURATIONS PAR DÉFAUT (1 CLIC)
      ======================================================================== */
 
-  function applyPresetConfig(configName) {
-    setAnimationMode("static");
+  function applyPresetConfig(configName, recordUndo = true) {
+    if (recordUndo) pushUndoSnapshot(false);
+    setAnimationMode("static", false);
     masterSavedStates = null;
     masterSavedConfig = null;
 
@@ -565,7 +570,10 @@
     animFrameId = requestAnimationFrame(stepAnimation);
   }
 
-  function setAnimationMode(mode) {
+  function setAnimationMode(mode, recordUndo = true) {
+    if (recordUndo && mode !== currentAnim) {
+      pushUndoSnapshot(false);
+    }
     currentAnim = mode;
     animStartTime = performance.now();
 
@@ -765,6 +773,8 @@
   function applyToSelection(patch) {
     if (selectedIds.size === 0) return;
 
+    pushUndoSnapshot(true);
+
     if (patch.on === true) {
       masterSavedStates = null;
       masterSavedConfig = null;
@@ -793,6 +803,8 @@
   }
 
   function setMasterPower(turnOn) {
+    pushUndoSnapshot(false);
+
     if (!turnOn) {
       const anyOn = Array.from(zones.values()).some((z) => z.on);
       if (anyOn) {
@@ -847,6 +859,60 @@
       on: true,
       states: Object.fromEntries(Array.from(zones.values()).map((z) => [z.id, z.on])),
     });
+  }
+
+  function captureSnapshot() {
+    return {
+      animation: currentAnim,
+      speed: animSpeed,
+      activeConfig: document.querySelector(".config-btn.active")?.dataset.config || null,
+      zones: Array.from(zones.values()).map((z) => ({
+        id: z.id,
+        on: z.on,
+        color: z.color,
+        brightness: z.brightness,
+        contrast: z.contrast,
+        cct: z.cct,
+      })),
+    };
+  }
+
+  function pushUndoSnapshot(coalesce = false) {
+    const now = performance.now();
+    if (coalesce && undoStack.length > 0 && now - lastUndoPushTime < 450) {
+      return;
+    }
+    lastUndoPushTime = now;
+    undoStack.push(captureSnapshot());
+    if (undoStack.length > MAX_UNDO) {
+      undoStack.shift();
+    }
+  }
+
+  function undoLastAction() {
+    const snap = undoStack.pop();
+    if (!snap) return;
+
+    snap.zones.forEach((item) => {
+      const target = zones.get(item.id);
+      if (target) Object.assign(target, item);
+    });
+
+    animSpeed = snap.speed;
+    document.getElementById("speedSlider").value = animSpeed;
+    document.getElementById("speedReadout").textContent = `${animSpeed} %`;
+
+    document.querySelectorAll(".config-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.config === snap.activeConfig);
+    });
+
+    masterSavedStates = null;
+    masterSavedConfig = null;
+    setAnimationMode(snap.animation, false);
+    if (currentAnim === "static") renderAllStatic();
+    syncRemoteToSelection();
+    syncMasterPowerSwitch();
+    sendCommandToHardware({ type: "undo" });
   }
 
   /* ========================================================================
@@ -983,6 +1049,7 @@
     reader.onload = () => {
       try {
         const data = JSON.parse(reader.result);
+        pushUndoSnapshot(false);
         if (Array.isArray(data.zones)) {
           data.zones.forEach((item) => {
             const target = zones.get(item.id);
@@ -1000,7 +1067,7 @@
           document.getElementById("speedReadout").textContent = `${animSpeed} %`;
         }
         if (typeof data.animation === "string") {
-          setAnimationMode(data.animation);
+          setAnimationMode(data.animation, false);
         } else {
           renderAllStatic();
         }
@@ -1043,8 +1110,51 @@
     };
   }
 
+  function applySvgZoom(newZoom, anchor = null) {
+    const svgStage = document.querySelector(".svg-stage");
+    const svg = document.getElementById("clunySvg");
+    const zoomBtn = document.getElementById("btnZoomToggle");
+    const panBar = document.getElementById("panBar");
+    const panSlider = document.getElementById("panSlider");
+    if (!svgStage || !svg) return;
+
+    currentZoom = Math.max(1, Math.min(3.2, newZoom));
+    const zoomed = currentZoom > 1.03;
+    if (!zoomed) currentZoom = 1;
+
+    svgStage.classList.toggle("is-zoomed", zoomed);
+    svg.style.width = zoomed ? `${(currentZoom * 100).toFixed(1)}%` : "";
+
+    if (zoomBtn) {
+      zoomBtn.classList.toggle("active", zoomed);
+      zoomBtn.setAttribute("aria-pressed", String(zoomed));
+      zoomBtn.textContent = zoomed ? "Vue 1×" : "Zoom 2,5×";
+    }
+    if (panBar) panBar.hidden = !zoomed;
+
+    if (!zoomed) {
+      svgStage.scrollLeft = 0;
+      if (panSlider) panSlider.value = "50";
+      return;
+    }
+
+    if (anchor) {
+      const newContentX = anchor.contentX * (currentZoom / anchor.startZoom);
+      const maxScroll = Math.max(0, svgStage.scrollWidth - svgStage.clientWidth);
+      const nextScroll = Math.max(
+        0,
+        Math.min(maxScroll, newContentX - (anchor.curMidX - anchor.stageLeft))
+      );
+      svgStage.scrollLeft = nextScroll;
+      if (panSlider && maxScroll > 0) {
+        panSlider.value = String(Math.round((nextScroll / maxScroll) * 100));
+      }
+    }
+  }
+
   function initSvgSelection() {
     const svg = document.getElementById("clunySvg");
+    const svgStage = document.querySelector(".svg-stage");
     const box = document.getElementById("selectionBox");
 
     const PORTION_BOXES = [
@@ -1055,6 +1165,7 @@
       { portion: "right", x1: 990, y1: 482, x2: 1170, y2: 548 },
     ];
 
+    const activePointers = new Map();
     let activePointerId = null;
     let startClient = { x: 0, y: 0 };
     let startSvg = { x: 0, y: 0 };
@@ -1062,6 +1173,9 @@
     let downPortion = null;
     let dragBaseSelection = new Set();
     let isDragging = false;
+    let isPinching = false;
+    let suppressSingleUntilClear = false;
+    let pinchState = null;
 
     function hideBox() {
       box.setAttribute("visibility", "hidden");
@@ -1070,11 +1184,44 @@
 
     svg.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
-      if (activePointerId !== null) return;
+
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!svg.hasPointerCapture(e.pointerId)) {
+        svg.setPointerCapture(e.pointerId);
+      }
+
+      if (activePointers.size === 2 && svgStage) {
+        if (isDragging) {
+          hideBox();
+          selectedIds.clear();
+          dragBaseSelection.forEach((id) => selectedIds.add(id));
+          renderSelectionOutlines();
+        }
+        activePointerId = null;
+        isDragging = false;
+        downZoneId = null;
+        downPortion = null;
+        isPinching = true;
+        suppressSingleUntilClear = true;
+
+        const pts = Array.from(activePointers.values());
+        const startDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const startMidX = (pts[0].x + pts[1].x) / 2;
+        const stageRect = svgStage.getBoundingClientRect();
+        pinchState = {
+          startDist,
+          startZoom: currentZoom,
+          contentX: svgStage.scrollLeft + (startMidX - stageRect.left),
+          stageLeft: stageRect.left,
+        };
+        return;
+      }
+
+      if (activePointers.size > 1 || suppressSingleUntilClear || activePointerId !== null) {
+        return;
+      }
 
       activePointerId = e.pointerId;
-      svg.setPointerCapture(e.pointerId);
-
       startClient = { x: e.clientX, y: e.clientY };
       startSvg = clampSvgCoord(clientToSvgPoint(svg, e.clientX, e.clientY));
       const zoneTarget = e.target.closest(".zone-interactive");
@@ -1086,6 +1233,24 @@
     });
 
     svg.addEventListener("pointermove", (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (isPinching && activePointers.size >= 2 && pinchState) {
+        const pts = Array.from(activePointers.values());
+        const curDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        const curMidX = (pts[0].x + pts[1].x) / 2;
+        const nextZoom = pinchState.startZoom * (curDist / pinchState.startDist);
+        applySvgZoom(nextZoom, {
+          contentX: pinchState.contentX,
+          startZoom: pinchState.startZoom,
+          curMidX,
+          stageLeft: pinchState.stageLeft,
+        });
+        return;
+      }
+
       if (e.pointerId !== activePointerId) return;
 
       const dist = Math.hypot(e.clientX - startClient.x, e.clientY - startClient.y);
@@ -1140,12 +1305,23 @@
     });
 
     function finishPointer(e, cancelled) {
-      if (e.pointerId !== activePointerId) return;
-
-      hideBox();
+      activePointers.delete(e.pointerId);
       if (svg.hasPointerCapture(e.pointerId)) {
         svg.releasePointerCapture(e.pointerId);
       }
+
+      if (isPinching || suppressSingleUntilClear) {
+        if (activePointers.size === 0) {
+          isPinching = false;
+          suppressSingleUntilClear = false;
+          pinchState = null;
+        }
+        return;
+      }
+
+      if (e.pointerId !== activePointerId) return;
+
+      hideBox();
 
       if (cancelled) {
         if (isDragging) {
@@ -1205,6 +1381,117 @@
     });
   }
 
+  function initThemeToggle() {
+    const btn = document.getElementById("btnThemeToggle");
+    if (!btn) return;
+
+    function applyTheme(dark) {
+      if (dark) {
+        document.documentElement.dataset.theme = "dark";
+      } else {
+        delete document.documentElement.dataset.theme;
+      }
+      btn.setAttribute("aria-pressed", String(dark));
+      try {
+        localStorage.setItem("cluny-theme", dark ? "dark" : "light");
+      } catch (_) {
+        // Ignorer si le stockage local est bloqué
+      }
+    }
+
+    let savedDark = false;
+    try {
+      savedDark = localStorage.getItem("cluny-theme") === "dark";
+    } catch (_) {
+      savedDark = false;
+    }
+    applyTheme(savedDark);
+
+    btn.addEventListener("click", () => {
+      applyTheme(document.documentElement.dataset.theme !== "dark");
+    });
+  }
+
+  function initTopbarMenu() {
+    const moreBtn = document.getElementById("btnMoreMenu");
+    const menu = document.getElementById("topbarIoMenu");
+    if (!moreBtn || !menu) return;
+
+    function closeMenu() {
+      menu.classList.remove("is-open");
+      moreBtn.setAttribute("aria-expanded", "false");
+    }
+
+    moreBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const isOpen = menu.classList.toggle("is-open");
+      moreBtn.setAttribute("aria-expanded", String(isOpen));
+    });
+
+    menu.querySelectorAll("button").forEach((btn) => {
+      btn.addEventListener("click", closeMenu);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (menu.classList.contains("is-open") && !e.target.closest(".topbar-io-wrap")) {
+        closeMenu();
+      }
+    });
+  }
+
+  function initKeyboardShortcuts() {
+    document.addEventListener("keydown", (e) => {
+      const target = e.target;
+      if (
+        target &&
+        typeof target.matches === "function" &&
+        (target.matches('input[type="text"], input[type="search"], textarea, select') ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      if (e.key === "Escape") {
+        const menu = document.getElementById("topbarIoMenu");
+        const moreBtn = document.getElementById("btnMoreMenu");
+        if (menu && menu.classList.contains("is-open")) {
+          menu.classList.remove("is-open");
+          if (moreBtn) moreBtn.setAttribute("aria-expanded", "false");
+          return;
+        }
+        if (selectedIds.size > 0) {
+          selectGroup("none");
+        }
+        return;
+      }
+
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        selectGroup("all");
+        return;
+      }
+
+      if (mod && !e.shiftKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        undoLastAction();
+        return;
+      }
+
+      if (
+        e.key === " " &&
+        !mod &&
+        !e.altKey &&
+        (!target || !target.closest('button, input, label, a, [role="button"]')) &&
+        selectedIds.size > 0
+      ) {
+        e.preventDefault();
+        const anyOn = Array.from(selectedIds).some((id) => zones.get(id)?.on);
+        applyToSelection({ on: !anyOn });
+      }
+    });
+  }
+
   function initMobileControls() {
     const svgStage = document.querySelector(".svg-stage");
     const zoomBtn = document.getElementById("btnZoomToggle");
@@ -1214,20 +1501,15 @@
 
     if (zoomBtn && svgStage && panBar && panSlider) {
       zoomBtn.addEventListener("click", () => {
-        const zoomed = svgStage.classList.toggle("is-zoomed");
-        zoomBtn.classList.toggle("active", zoomed);
-        zoomBtn.setAttribute("aria-pressed", String(zoomed));
-        zoomBtn.textContent = zoomed ? "Vue 1×" : "Zoom 2,5×";
-        panBar.hidden = !zoomed;
-
-        if (zoomed) {
+        if (currentZoom > 1.03) {
+          applySvgZoom(1);
+        } else {
+          applySvgZoom(2.5);
           panSlider.value = "50";
           requestAnimationFrame(() => {
             const maxScroll = svgStage.scrollWidth - svgStage.clientWidth;
             svgStage.scrollLeft = maxScroll * 0.5;
           });
-        } else {
-          svgStage.scrollLeft = 0;
         }
       });
 
@@ -1275,6 +1557,9 @@
   function bindEvents() {
     initSvgSelection();
     initMobileControls();
+    initThemeToggle();
+    initTopbarMenu();
+    initKeyboardShortcuts();
 
     document.querySelectorAll(".chip-btn[data-select]").forEach((btn) => {
       btn.addEventListener("click", () => selectGroup(btn.dataset.select));
@@ -1365,5 +1650,5 @@
   initColorWheel();
   bindEvents();
   selectGroup("all");
-  applyPresetConfig("event-clocher");
+  applyPresetConfig("event-clocher", false);
 })();
