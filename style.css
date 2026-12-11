@@ -464,6 +464,11 @@ body {
   outline: none;
 }
 
+.svg-zone-hit {
+  fill: transparent;
+  pointer-events: all;
+}
+
 .svg-zone-pill {
   fill: rgba(255, 255, 255, 0.92);
   stroke: #CBD5E1;
@@ -474,8 +479,18 @@ body {
 .svg-zone-label {
   fill: #0F172A;
   font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
-  font-size: 24px;
+  font-size: 21px;
   font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.svg-zone-sublabel {
+  fill: #64748B;
+  font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  font-size: 15px;
+  font-weight: 600;
   pointer-events: none;
   user-select: none;
   -webkit-user-select: none;
@@ -496,6 +511,10 @@ body {
   fill: #1D4ED8;
 }
 
+.svg-zone-btn.is-partial .svg-zone-sublabel {
+  fill: #2563EB;
+}
+
 .svg-zone-btn.is-active .svg-zone-pill {
   fill: #1D4ED8;
   stroke: #1D4ED8;
@@ -503,6 +522,10 @@ body {
 
 .svg-zone-btn.is-active .svg-zone-label {
   fill: #FFFFFF;
+}
+
+.svg-zone-btn.is-active .svg-zone-sublabel {
+  fill: rgba(255, 255, 255, 0.85);
 }
 
 /* Barre des configurations par défaut */

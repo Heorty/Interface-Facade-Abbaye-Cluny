@@ -1047,10 +1047,19 @@
     const svg = document.getElementById("clunySvg");
     const box = document.getElementById("selectionBox");
 
+    const PORTION_BOXES = [
+      { portion: "left", x1: 150, y1: 482, x2: 330, y2: 548 },
+      { portion: "central-left", x1: 338, y1: 482, x2: 590, y2: 548 },
+      { portion: "gallery", x1: 598, y1: 482, x2: 722, y2: 548 },
+      { portion: "central-right", x1: 730, y1: 482, x2: 982, y2: 548 },
+      { portion: "right", x1: 990, y1: 482, x2: 1170, y2: 548 },
+    ];
+
     let activePointerId = null;
     let startClient = { x: 0, y: 0 };
     let startSvg = { x: 0, y: 0 };
     let downZoneId = null;
+    let downPortion = null;
     let dragBaseSelection = new Set();
     let isDragging = false;
 
@@ -1060,7 +1069,6 @@
     }
 
     svg.addEventListener("pointerdown", (e) => {
-      if (e.target.closest(".svg-zone-btn")) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (activePointerId !== null) return;
 
@@ -1069,8 +1077,10 @@
 
       startClient = { x: e.clientX, y: e.clientY };
       startSvg = clampSvgCoord(clientToSvgPoint(svg, e.clientX, e.clientY));
-      const target = e.target.closest(".zone-interactive");
-      downZoneId = target ? target.dataset.zoneId : null;
+      const zoneTarget = e.target.closest(".zone-interactive");
+      const portionTarget = e.target.closest(".svg-zone-btn");
+      downZoneId = zoneTarget ? zoneTarget.dataset.zoneId : null;
+      downPortion = portionTarget ? portionTarget.dataset.portion : null;
       dragBaseSelection = new Set(selectedIds);
       isDragging = false;
     });
@@ -1115,6 +1125,17 @@
         }
       });
 
+      PORTION_BOXES.forEach((p) => {
+        if (p.x2 >= bx && p.x1 <= bx + bw && p.y2 >= by && p.y1 <= by + bh) {
+          const ids = getPortionZoneIds(p.portion);
+          const allBaseSelected = ids.length > 0 && ids.every((id) => dragBaseSelection.has(id));
+          ids.forEach((id) => {
+            if (allBaseSelected) selectedIds.delete(id);
+            else selectedIds.add(id);
+          });
+        }
+      });
+
       renderSelectionOutlines();
     });
 
@@ -1147,6 +1168,8 @@
         updateQuickSelectChips(null);
         syncRemoteToSelection();
         if (currentAnim === "static") renderAllStatic();
+      } else if (downPortion) {
+        togglePortion(downPortion);
       } else {
         selectGroup("none");
       }
@@ -1157,12 +1180,8 @@
     svg.addEventListener("pointerup", (e) => finishPointer(e, false));
     svg.addEventListener("pointercancel", (e) => finishPointer(e, true));
 
-    // Boutons de sélection rapide par portion sur la maquette SVG
+    // Accessibilité clavier sur les boutons rapides de la maquette SVG
     document.querySelectorAll(".svg-zone-btn").forEach((btn) => {
-      btn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        togglePortion(btn.dataset.portion);
-      });
       btn.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
