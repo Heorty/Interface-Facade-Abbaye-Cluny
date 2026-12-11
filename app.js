@@ -1097,16 +1097,26 @@
       return pt.matrixTransform(ctm.inverse());
     }
     const rect = svg.getBoundingClientRect();
+    const vb = svg.viewBox.baseVal;
+    const vx = vb && vb.width ? vb.x : 0;
+    const vy = vb && vb.height ? vb.y : 0;
+    const vw = vb && vb.width ? vb.width : 1320;
+    const vh = vb && vb.height ? vb.height : 560;
     return {
-      x: ((clientX - rect.left) / rect.width) * 1320,
-      y: ((clientY - rect.top) / rect.height) * 560,
+      x: vx + ((clientX - rect.left) / rect.width) * vw,
+      y: vy + ((clientY - rect.top) / rect.height) * vh,
     };
   }
 
-  function clampSvgCoord(pt) {
+  function clampSvgCoord(svg, pt) {
+    const vb = svg.viewBox.baseVal;
+    const vx = vb && vb.width ? vb.x : 0;
+    const vy = vb && vb.height ? vb.y : 0;
+    const vw = vb && vb.width ? vb.width : 1320;
+    const vh = vb && vb.height ? vb.height : 560;
     return {
-      x: Math.max(0, Math.min(1320, pt.x)),
-      y: Math.max(0, Math.min(560, pt.y)),
+      x: Math.max(vx, Math.min(vx + vw, pt.x)),
+      y: Math.max(vy, Math.min(vy + vh, pt.y)),
     };
   }
 
@@ -1223,7 +1233,7 @@
 
       activePointerId = e.pointerId;
       startClient = { x: e.clientX, y: e.clientY };
-      startSvg = clampSvgCoord(clientToSvgPoint(svg, e.clientX, e.clientY));
+      startSvg = clampSvgCoord(svg, clientToSvgPoint(svg, e.clientX, e.clientY));
       const zoneTarget = e.target.closest(".zone-interactive");
       const portionTarget = e.target.closest(".svg-zone-btn");
       downZoneId = zoneTarget ? zoneTarget.dataset.zoneId : null;
@@ -1257,7 +1267,7 @@
       if (!isDragging && dist < 6) return;
       isDragging = true;
 
-      const curSvg = clampSvgCoord(clientToSvgPoint(svg, e.clientX, e.clientY));
+      const curSvg = clampSvgCoord(svg, clientToSvgPoint(svg, e.clientX, e.clientY));
       const bx = Math.min(startSvg.x, curSvg.x);
       const by = Math.min(startSvg.y, curSvg.y);
       const bw = Math.abs(curSvg.x - startSvg.x);
@@ -1554,7 +1564,25 @@
     }
   }
 
+  function initResponsiveViewBox() {
+    const svg = document.getElementById("clunySvg");
+    if (!svg || typeof window.matchMedia !== "function") return;
+
+    const mq = window.matchMedia("(max-width: 680px)");
+    function applyViewBox(isMobile) {
+      svg.setAttribute("viewBox", isMobile ? "136 16 1048 540" : "0 0 1320 560");
+    }
+
+    applyViewBox(mq.matches);
+    if (typeof mq.addEventListener === "function") {
+      mq.addEventListener("change", (e) => applyViewBox(e.matches));
+    } else if (typeof mq.addListener === "function") {
+      mq.addListener((e) => applyViewBox(e.matches));
+    }
+  }
+
   function bindEvents() {
+    initResponsiveViewBox();
     initSvgSelection();
     initMobileControls();
     initThemeToggle();
