@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Abbaye de Cluny — Pilotage Éclairage Façade</title>
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -19,7 +19,7 @@
       <div class="topbar-actions">
         <div class="hardware-status" id="hardwareStatus" title="Prêt pour liaison ESP32 (simulation locale)">
           <span class="status-led"></span>
-          <span>2,4 GHz · Simulé</span>
+          <span class="status-text">2,4 GHz · Simulé</span>
         </div>
         <button type="button" class="btn-ghost" id="btnImport" title="Importer un scénario JSON">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -27,7 +27,7 @@
             <polyline points="17 8 12 3 7 8" />
             <line x1="12" y1="3" x2="12" y2="15" />
           </svg>
-          Importer
+          <span class="btn-label">Importer</span>
         </button>
         <button type="button" class="btn-ghost" id="btnExport" title="Exporter la configuration JSON">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -35,7 +35,7 @@
             <polyline points="7 10 12 15 17 10" />
             <line x1="12" y1="15" x2="12" y2="3" />
           </svg>
-          Exporter
+          <span class="btn-label">Exporter</span>
         </button>
         <input type="file" id="fileImportInput" accept=".json,application/json" hidden />
       </div>
@@ -48,14 +48,22 @@
         <div class="facade-toolbar">
           <div class="quick-select-group" role="group" aria-label="Sélection rapide de zones">
             <button type="button" class="chip-btn" data-select="all">Tout</button>
+            <button type="button" class="chip-btn" data-select="none">Aucune</button>
             <button type="button" class="chip-btn" data-select="central">Corps central (22)</button>
             <button type="button" class="chip-btn" data-select="gallery">Galerie 4 spots</button>
             <button type="button" class="chip-btn" data-select="wings">Ailes (20)</button>
             <button type="button" class="chip-btn" data-select="clocher">Clocher</button>
           </div>
-          <div class="selection-hint">
-            <span id="selectionBadge" class="selection-badge">Aucune sélection</span>
-            <span class="hint-key">Ctrl/Cmd + clic : multi-sélection</span>
+          <div class="selection-tools-row">
+            <div class="mode-switch" role="group" aria-label="Mode de sélection par glisser">
+              <button type="button" class="mode-btn active" data-tool="select" id="btnToolSelect">+ Sélect.</button>
+              <button type="button" class="mode-btn" data-tool="deselect" id="btnToolDeselect">− Désélect.</button>
+            </div>
+            <button type="button" class="chip-btn zoom-btn" id="btnZoomToggle" aria-pressed="false">Zoom 2×</button>
+            <div class="selection-hint">
+              <span id="selectionBadge" class="selection-badge">Aucune sélection</span>
+              <span class="hint-key">Glisser : zone · Alt : désélectionner</span>
+            </div>
           </div>
         </div>
 
@@ -281,10 +289,22 @@
               <polygon points="848,458 862,414 876,458" />
               <polygon points="958,458 972,412 986,458" />
             </g>
+
+            <!-- Rectangle de sélection par cliquer-glisser -->
+            <rect id="selectionBox" class="selection-box" x="0" y="0" width="0" height="0" rx="4" visibility="hidden" pointer-events="none" />
           </svg>
         </div>
 
-        <!-- Configurations par défaut -->
+        <!-- Barre de panoramique horizontal en mode Zoom 2x -->
+        <div class="pan-bar" id="panBar" hidden>
+          <span class="pan-edge">Aile G</span>
+          <input type="range" id="panSlider" min="0" max="100" value="50" aria-label="Déplacer la vue de la façade" />
+          <span class="pan-edge">Aile D</span>
+        </div>
+      </section>
+
+      <!-- Configurations par défaut -->
+      <section class="card presets-card" aria-label="Configurations par défaut">
         <div class="presets-bar">
           <span class="presets-bar-label">Configurations par défaut :</span>
           <div class="presets-bar-actions" role="group" aria-label="Configurations par défaut">
@@ -309,7 +329,7 @@
       </section>
 
       <!-- Panneau Télécommande 2,4 GHz -->
-      <aside class="card remote-panel" aria-label="Télécommande 2,4 GHz">
+      <aside class="card remote-panel" data-active-tab="color" aria-label="Télécommande 2,4 GHz">
         <div class="remote-header">
           <div>
             <h2>Télécommande 2,4 GHz</h2>
@@ -325,8 +345,13 @@
           </label>
         </div>
 
+        <div class="mobile-tabs" role="tablist" aria-label="Panneaux de contrôle">
+          <button type="button" class="mobile-tab active" data-mobile-tab="color" role="tab" aria-selected="true">Couleur &amp; Lumière</button>
+          <button type="button" class="mobile-tab" data-mobile-tab="anim" role="tab" aria-selected="false">Animations</button>
+        </div>
+
         <!-- Sélecteur Couleur RGB + CCT -->
-        <div class="control-section">
+        <div class="control-section" data-tab-panel="color">
           <div class="section-label-row">
             <span class="section-label">Couleur &amp; Blanc (CCT)</span>
             <span id="colorReadout" class="value-pill">#FFD89B</span>
@@ -370,7 +395,7 @@
         </div>
 
         <!-- Curseurs Luminosité et Contraste / Saturation -->
-        <div class="control-section sliders-stack">
+        <div class="control-section sliders-stack" data-tab-panel="color">
           <div class="slider-group">
             <div class="slider-header">
               <label for="brightnessSlider">Luminosité</label>
@@ -389,7 +414,7 @@
         </div>
 
         <!-- Animations intégrées -->
-        <div class="control-section">
+        <div class="control-section" data-tab-panel="anim">
           <div class="section-label-row">
             <span class="section-label">Animations</span>
             <span id="animStatusPill" class="value-pill">Statique</span>

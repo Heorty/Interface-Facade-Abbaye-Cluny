@@ -23,6 +23,7 @@
   let animFrameId = null;
   let animStartTime = performance.now();
   let lastHardwareEmit = 0;
+  let selectionTool = "select"; // "select" | "deselect"
 
   function createDefaultZone(id, label, group, x, y, overrides = {}) {
     return {
@@ -31,6 +32,8 @@
       group,
       x,
       y,
+      hw: 8,
+      hh: 20,
       on: true,
       color: "#FFD89B",
       brightness: 85,
@@ -175,7 +178,10 @@
 
       // 2e étage (piloté)
       const id = `L${col + 1}`;
-      const zone = createDefaultZone(id, `Aile Gauche #${col + 1}`, "left", x, (yTop + yMid) / 2);
+      const zone = createDefaultZone(id, `Aile Gauche #${col + 1}`, "left", x, (yTop + yMid) / 2, {
+        hw: w / 2,
+        hh: h2 / 2,
+      });
       zones.set(id, zone);
       const els = createInteractivePoint(zone, w, h2, -1.5, false);
       leftLayer.appendChild(els.root);
@@ -190,7 +196,10 @@
       centralGround.appendChild(createDecorativeWindow(x, 414, 15, 44, 0));
 
       const id = `CL${col + 1}`;
-      const zone = createDefaultZone(id, `Central Gauche #${col + 1}`, "central", x, 341);
+      const zone = createDefaultZone(id, `Central Gauche #${col + 1}`, "central", x, 341, {
+        hw: 7.5,
+        hh: 21,
+      });
       zones.set(id, zone);
       const els = createInteractivePoint(zone, 15, 42, 0, false);
       centralLayer.appendChild(els.root);
@@ -212,7 +221,10 @@
     ];
 
     gallerySpots.forEach((sp) => {
-      const zone = createDefaultZone(sp.id, sp.label, "gallery", sp.x, sp.y);
+      const zone = createDefaultZone(sp.id, sp.label, "gallery", sp.x, sp.y, {
+        hw: 4.5,
+        hh: 12,
+      });
       zones.set(sp.id, zone);
       const els = createInteractivePoint(zone, 9, 24, 0, true);
       centralLayer.appendChild(els.root);
@@ -227,7 +239,10 @@
       centralGround.appendChild(createDecorativeWindow(x, 414, 15, 44, 0));
 
       const id = `CR${col + 1}`;
-      const zone = createDefaultZone(id, `Central Droite #${col + 1}`, "central", x, 341);
+      const zone = createDefaultZone(id, `Central Droite #${col + 1}`, "central", x, 341, {
+        hw: 7.5,
+        hh: 21,
+      });
       zones.set(id, zone);
       const els = createInteractivePoint(zone, 15, 42, 0, false);
       centralLayer.appendChild(els.root);
@@ -251,7 +266,10 @@
       rightGround.appendChild(createDecorativeWindow(x, (yMid + yBot) / 2, w, h1, -2.5));
 
       const id = `R${col + 1}`;
-      const zone = createDefaultZone(id, `Aile Droite #${col + 1}`, "right", x, (yTop + yMid) / 2);
+      const zone = createDefaultZone(id, `Aile Droite #${col + 1}`, "right", x, (yTop + yMid) / 2, {
+        hw: w / 2,
+        hh: h2 / 2,
+      });
       zones.set(id, zone);
       const els = createInteractivePoint(zone, w, h2, 1.5, false);
       rightLayer.appendChild(els.root);
@@ -261,7 +279,9 @@
     // ------------------------------------------------------------------
     // 6. CLOCHER DE L'EAU BÉNITE (1 zone dédiée)
     // ------------------------------------------------------------------
-    const clocherZone = createDefaultZone("clocher", "Clocher de l'Eau Bénite", "clocher", 1118, 145, {
+    const clocherZone = createDefaultZone("clocher", "Clocher de l'Eau Bénite", "clocher", 1118, 130, {
+      hw: 50,
+      hh: 96,
       color: "#7C3AED",
       brightness: 90,
       contrast: 92,
@@ -542,7 +562,9 @@
 
   function selectGroup(groupName) {
     selectedIds.clear();
-    if (groupName === "all") {
+    if (groupName === "none") {
+      setSelectionTool("select");
+    } else if (groupName === "all") {
       zones.forEach((z) => selectedIds.add(z.id));
     } else if (groupName === "central") {
       zones.forEach((z) => {
@@ -565,8 +587,52 @@
     if (currentAnim === "static") renderAllStatic();
   }
 
+  function setSelectionTool(tool) {
+    selectionTool = tool === "deselect" ? "deselect" : "select";
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.tool === selectionTool);
+    });
+  }
+
+  function getSelectionSummary() {
+    const count = selectedIds.size;
+    if (count === 0) {
+      return {
+        badge: "Aucune sélection",
+        target: "Cliquez ou glissez sur la façade",
+        ref: null,
+      };
+    }
+
+    const firstId = selectedIds.values().next().value;
+    const ref = zones.get(firstId);
+
+    if (count === 1) {
+      return { badge: ref.label, target: ref.label, ref };
+    }
+    if (count === zones.size) {
+      return {
+        badge: `Toute la façade (${count} zones)`,
+        target: "42 spots + Clocher",
+        ref,
+      };
+    }
+    return {
+      badge: `${count} zones sélectionnées`,
+      target: `Multi-sélection (${count} zones)`,
+      ref,
+    };
+  }
+
+  function renderSelectionOutlines() {
+    zoneElements.forEach((els, id) => {
+      els.outline.setAttribute("opacity", selectedIds.has(id) ? "1" : "0");
+    });
+    document.getElementById("selectionBadge").textContent = getSelectionSummary().badge;
+  }
+
   function updateQuickSelectChips(activeGroup = null) {
-    document.querySelectorAll(".chip-btn").forEach((btn) => {
+    document.querySelectorAll(".chip-btn[data-select]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.select === activeGroup);
     });
   }
@@ -579,26 +645,12 @@
     const contrastSlider = document.getElementById("contrastSlider");
     const colorReadout = document.getElementById("colorReadout");
 
-    const count = selectedIds.size;
-    if (count === 0) {
-      badge.textContent = "Aucune sélection";
-      targetLabel.textContent = "Cliquez sur une fenêtre ou le clocher";
-      return;
-    }
+    const summary = getSelectionSummary();
+    badge.textContent = summary.badge;
+    targetLabel.textContent = summary.target;
 
-    const firstId = selectedIds.values().next().value;
-    const ref = zones.get(firstId);
-
-    if (count === 1) {
-      badge.textContent = ref.label;
-      targetLabel.textContent = ref.label;
-    } else if (count === zones.size) {
-      badge.textContent = `Toute la façade (${count} zones)`;
-      targetLabel.textContent = "42 spots + Clocher";
-    } else {
-      badge.textContent = `${count} zones sélectionnées`;
-      targetLabel.textContent = `Multi-sélection (${count} zones)`;
-    }
+    if (!summary.ref) return;
+    const ref = summary.ref;
 
     powerSwitch.checked = ref.on;
     brightnessSlider.value = ref.brightness;
@@ -703,6 +755,10 @@
     canvas.addEventListener("pointerup", () => {
       dragging = false;
     });
+
+    canvas.addEventListener("pointercancel", () => {
+      dragging = false;
+    });
   }
 
   /* ========================================================================
@@ -790,31 +846,240 @@
   }
 
   /* ========================================================================
-     9. BRANCHEMENT DES ÉVÉNEMENTS UI
+     9. SÉLECTION PAR CLIQUER-GLISSER, ZOOM MOBILE & BRANCHEMENT UI
      ======================================================================== */
 
-  function bindEvents() {
-    document.getElementById("clunySvg").addEventListener("click", (e) => {
+  function clientToSvgPoint(svg, clientX, clientY) {
+    const ctm = svg.getScreenCTM();
+    if (ctm) {
+      const pt = svg.createSVGPoint();
+      pt.x = clientX;
+      pt.y = clientY;
+      return pt.matrixTransform(ctm.inverse());
+    }
+    const rect = svg.getBoundingClientRect();
+    return {
+      x: ((clientX - rect.left) / rect.width) * 1320,
+      y: ((clientY - rect.top) / rect.height) * 560,
+    };
+  }
+
+  function clampSvgCoord(pt) {
+    return {
+      x: Math.max(0, Math.min(1320, pt.x)),
+      y: Math.max(0, Math.min(560, pt.y)),
+    };
+  }
+
+  function initSvgSelection() {
+    const svg = document.getElementById("clunySvg");
+    const box = document.getElementById("selectionBox");
+
+    let activePointerId = null;
+    let startClient = { x: 0, y: 0 };
+    let startSvg = { x: 0, y: 0 };
+    let downZoneId = null;
+    let dragBaseSelection = new Set();
+    let isDragging = false;
+
+    function hideBox() {
+      box.setAttribute("visibility", "hidden");
+      box.classList.remove("is-deselect");
+    }
+
+    svg.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (activePointerId !== null) return;
+
+      activePointerId = e.pointerId;
+      svg.setPointerCapture(e.pointerId);
+
+      startClient = { x: e.clientX, y: e.clientY };
+      startSvg = clampSvgCoord(clientToSvgPoint(svg, e.clientX, e.clientY));
       const target = e.target.closest(".zone-interactive");
-      if (!target) return;
+      downZoneId = target ? target.dataset.zoneId : null;
+      dragBaseSelection = new Set(selectedIds);
+      isDragging = false;
+    });
 
-      const id = target.dataset.zoneId;
-      const multi = e.ctrlKey || e.metaKey;
+    svg.addEventListener("pointermove", (e) => {
+      if (e.pointerId !== activePointerId) return;
 
-      if (multi) {
-        if (selectedIds.has(id)) selectedIds.delete(id);
-        else selectedIds.add(id);
+      const dist = Math.hypot(e.clientX - startClient.x, e.clientY - startClient.y);
+      if (!isDragging && dist < 6) return;
+      isDragging = true;
+
+      const curSvg = clampSvgCoord(clientToSvgPoint(svg, e.clientX, e.clientY));
+      const bx = Math.min(startSvg.x, curSvg.x);
+      const by = Math.min(startSvg.y, curSvg.y);
+      const bw = Math.abs(curSvg.x - startSvg.x);
+      const bh = Math.abs(curSvg.y - startSvg.y);
+
+      const deselectMode = selectionTool === "deselect" || e.altKey;
+      box.setAttribute("x", bx.toFixed(1));
+      box.setAttribute("y", by.toFixed(1));
+      box.setAttribute("width", bw.toFixed(1));
+      box.setAttribute("height", bh.toFixed(1));
+      box.setAttribute("visibility", "visible");
+      box.classList.toggle("is-deselect", deselectMode);
+
+      const hitIds = new Set();
+      zones.forEach((z) => {
+        if (
+          z.x + z.hw >= bx &&
+          z.x - z.hw <= bx + bw &&
+          z.y + z.hh >= by &&
+          z.y - z.hh <= by + bh
+        ) {
+          hitIds.add(z.id);
+        }
+      });
+
+      selectedIds.clear();
+      if (deselectMode) {
+        dragBaseSelection.forEach((id) => {
+          if (!hitIds.has(id)) selectedIds.add(id);
+        });
+      } else if (
+        dragBaseSelection.size === zones.size &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey
+      ) {
+        hitIds.forEach((id) => selectedIds.add(id));
       } else {
-        selectedIds.clear();
-        selectedIds.add(id);
+        dragBaseSelection.forEach((id) => selectedIds.add(id));
+        hitIds.forEach((id) => selectedIds.add(id));
       }
 
+      renderSelectionOutlines();
+    });
+
+    function finishPointer(e, cancelled) {
+      if (e.pointerId !== activePointerId) return;
+
+      hideBox();
+      if (svg.hasPointerCapture(e.pointerId)) {
+        svg.releasePointerCapture(e.pointerId);
+      }
+
+      if (cancelled) {
+        if (isDragging) {
+          selectedIds.clear();
+          dragBaseSelection.forEach((id) => selectedIds.add(id));
+          renderSelectionOutlines();
+        }
+        activePointerId = null;
+        return;
+      }
+
+      if (isDragging) {
+        updateQuickSelectChips(null);
+        syncRemoteToSelection();
+        if (currentAnim === "static") renderAllStatic();
+      } else if (downZoneId) {
+        const deselectMode = selectionTool === "deselect" || e.altKey;
+        if (deselectMode) {
+          selectedIds.delete(downZoneId);
+        } else if (e.pointerType !== "mouse" || e.ctrlKey || e.metaKey || e.shiftKey) {
+          if (selectedIds.has(downZoneId)) selectedIds.delete(downZoneId);
+          else selectedIds.add(downZoneId);
+        } else {
+          selectedIds.clear();
+          selectedIds.add(downZoneId);
+        }
+
+        updateQuickSelectChips(null);
+        syncRemoteToSelection();
+        if (currentAnim === "static") renderAllStatic();
+      }
+
+      activePointerId = null;
+    }
+
+    svg.addEventListener("pointerup", (e) => finishPointer(e, false));
+    svg.addEventListener("pointercancel", (e) => finishPointer(e, true));
+
+    // Accessibilité clavier sur les éléments SVG
+    svg.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const target = e.target.closest(".zone-interactive");
+      if (!target) return;
+      e.preventDefault();
+      const id = target.dataset.zoneId;
+      if (selectedIds.has(id)) selectedIds.delete(id);
+      else selectedIds.add(id);
       updateQuickSelectChips(null);
       syncRemoteToSelection();
       if (currentAnim === "static") renderAllStatic();
     });
+  }
 
-    document.querySelectorAll(".chip-btn").forEach((btn) => {
+  function initMobileControls() {
+    const svgStage = document.querySelector(".svg-stage");
+    const zoomBtn = document.getElementById("btnZoomToggle");
+    const panBar = document.getElementById("panBar");
+    const panSlider = document.getElementById("panSlider");
+    const remotePanel = document.querySelector(".remote-panel");
+
+    if (zoomBtn && svgStage && panBar && panSlider) {
+      zoomBtn.addEventListener("click", () => {
+        const zoomed = svgStage.classList.toggle("is-zoomed");
+        zoomBtn.classList.toggle("active", zoomed);
+        zoomBtn.setAttribute("aria-pressed", String(zoomed));
+        zoomBtn.textContent = zoomed ? "Vue 1×" : "Zoom 2×";
+        panBar.hidden = !zoomed;
+
+        if (zoomed) {
+          panSlider.value = "50";
+          requestAnimationFrame(() => {
+            const maxScroll = svgStage.scrollWidth - svgStage.clientWidth;
+            svgStage.scrollLeft = maxScroll * 0.5;
+          });
+        } else {
+          svgStage.scrollLeft = 0;
+        }
+      });
+
+      panSlider.addEventListener("input", () => {
+        const maxScroll = svgStage.scrollWidth - svgStage.clientWidth;
+        if (maxScroll > 0) {
+          svgStage.scrollLeft = (Number(panSlider.value) / 100) * maxScroll;
+        }
+      });
+
+      svgStage.addEventListener("scroll", () => {
+        const maxScroll = svgStage.scrollWidth - svgStage.clientWidth;
+        if (maxScroll > 0) {
+          panSlider.value = String(Math.round((svgStage.scrollLeft / maxScroll) * 100));
+        }
+      });
+    }
+
+    if (remotePanel) {
+      document.querySelectorAll(".mobile-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          const targetTab = tab.dataset.mobileTab;
+          remotePanel.dataset.activeTab = targetTab;
+          document.querySelectorAll(".mobile-tab").forEach((btn) => {
+            const isActive = btn.dataset.mobileTab === targetTab;
+            btn.classList.toggle("active", isActive);
+            btn.setAttribute("aria-selected", String(isActive));
+          });
+        });
+      });
+    }
+  }
+
+  function bindEvents() {
+    initSvgSelection();
+    initMobileControls();
+
+    document.querySelectorAll(".mode-btn").forEach((btn) => {
+      btn.addEventListener("click", () => setSelectionTool(btn.dataset.tool));
+    });
+
+    document.querySelectorAll(".chip-btn[data-select]").forEach((btn) => {
       btn.addEventListener("click", () => selectGroup(btn.dataset.select));
     });
 
