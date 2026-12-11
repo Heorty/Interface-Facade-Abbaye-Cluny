@@ -100,7 +100,6 @@
     pane.setAttribute("width", width.toFixed(1));
     pane.setAttribute("height", height.toFixed(1));
     pane.setAttribute("rx", isSpot ? hw.toFixed(1) : "1.8");
-    pane.setAttribute("class", "window-hit");
 
     g.appendChild(halo);
     g.appendChild(pane);
@@ -146,6 +145,21 @@
     outline.setAttribute("pointer-events", "none");
 
     g.appendChild(outline);
+
+    // Zone tactile élargie (évite le chevauchement entre spots voisins)
+    const padX = isSpot ? 1.4 : 2.5;
+    const padY = isSpot ? 10 : 5;
+    const hitArea = document.createElementNS(SVG_NS, "rect");
+    hitArea.setAttribute("x", (-hw - padX).toFixed(1));
+    hitArea.setAttribute("y", (-hh - padY).toFixed(1));
+    hitArea.setAttribute("width", (width + padX * 2).toFixed(1));
+    hitArea.setAttribute("height", (height + padY * 2).toFixed(1));
+    hitArea.setAttribute("rx", (isSpot ? hw + padX : 3).toFixed(1));
+    hitArea.setAttribute("fill", "transparent");
+    hitArea.setAttribute("class", "window-hit");
+    hitArea.setAttribute("pointer-events", "all");
+    g.appendChild(hitArea);
+
     return { root: g, halo, pane, outline };
   }
 
@@ -334,6 +348,27 @@
       g: Math.round((gp + m) * 255),
       b: Math.round((bp + m) * 255),
     };
+  }
+
+  function rgbToHsv(r, g, b) {
+    const rn = r / 255;
+    const gn = g / 255;
+    const bn = b / 255;
+    const max = Math.max(rn, gn, bn);
+    const min = Math.min(rn, gn, bn);
+    const d = max - min;
+    let h = 0;
+
+    if (d !== 0) {
+      if (max === rn) h = ((gn - bn) / d) % 6;
+      else if (max === gn) h = (bn - rn) / d + 2;
+      else h = (rn - gn) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+
+    const s = max === 0 ? 0 : d / max;
+    return { h, s, v: max };
   }
 
   function kelvinToHex(kelvin) {
@@ -626,6 +661,10 @@
       els.outline.setAttribute("opacity", selectedIds.has(id) ? "1" : "0");
     });
     document.getElementById("selectionBadge").textContent = getSelectionSummary().badge;
+    const remotePanel = document.querySelector(".remote-panel");
+    if (remotePanel) {
+      remotePanel.classList.toggle("is-no-selection", selectedIds.size === 0);
+    }
   }
 
   function updateQuickSelectChips(activeGroup = null) {
@@ -634,19 +673,42 @@
     });
   }
 
+  function syncWheelCursorToHex(hex) {
+    const cursor = document.getElementById("wheelCursor");
+    if (!cursor) return;
+    const { r, g, b } = hexToRgb(hex);
+    const { h, s } = rgbToHsv(r, g, b);
+    const rad = ((h - 180) * Math.PI) / 180;
+    cursor.style.left = `${(50 + Math.cos(rad) * s * 50).toFixed(2)}%`;
+    cursor.style.top = `${(50 + Math.sin(rad) * s * 50).toFixed(2)}%`;
+  }
+
   function syncRemoteToSelection() {
     const badge = document.getElementById("selectionBadge");
     const targetLabel = document.getElementById("remoteTargetLabel");
     const powerSwitch = document.getElementById("powerSwitch");
+    const cctSlider = document.getElementById("cctSlider");
     const brightnessSlider = document.getElementById("brightnessSlider");
     const contrastSlider = document.getElementById("contrastSlider");
     const colorReadout = document.getElementById("colorReadout");
+    const colorSwatch = document.getElementById("colorReadoutSwatch");
+    const remotePanel = document.querySelector(".remote-panel");
+    const noSelectionBanner = document.getElementById("noSelectionBanner");
 
     const summary = getSelectionSummary();
     badge.textContent = summary.badge;
     targetLabel.textContent = summary.target;
 
-    if (!summary.ref) return;
+    const isEmpty = !summary.ref;
+    if (remotePanel) remotePanel.classList.toggle("is-no-selection", isEmpty);
+    if (noSelectionBanner) noSelectionBanner.hidden = !isEmpty;
+
+    powerSwitch.disabled = isEmpty;
+    cctSlider.disabled = isEmpty;
+    brightnessSlider.disabled = isEmpty;
+    contrastSlider.disabled = isEmpty;
+
+    if (isEmpty) return;
     const ref = summary.ref;
 
     powerSwitch.checked = ref.on;
@@ -655,8 +717,10 @@
     document.getElementById("brightnessReadout").textContent = `${ref.brightness} %`;
     document.getElementById("contrastReadout").textContent = `${ref.contrast} %`;
     colorReadout.textContent = ref.color;
-    document.getElementById("cctSlider").value = ref.cct;
+    if (colorSwatch) colorSwatch.style.backgroundColor = ref.color;
+    cctSlider.value = ref.cct;
     document.getElementById("cctReadout").textContent = `${ref.cct} K`;
+    syncWheelCursorToHex(ref.color);
   }
 
   function applyToSelection(patch) {
@@ -797,8 +861,8 @@
         dy = (dy / dist) * cy;
       }
 
-      cursor.style.left = `${cx + dx}px`;
-      cursor.style.top = `${cy + dy}px`;
+      cursor.style.left = `${(((cx + dx) / rect.width) * 100).toFixed(2)}%`;
+      cursor.style.top = `${(((cy + dy) / rect.height) * 100).toFixed(2)}%`;
 
       const angle = (Math.atan2(dy, dx) * 180) / Math.PI + 180;
       const sat = Math.min(1, Math.sqrt(dx * dx + dy * dy) / cx);
@@ -1073,14 +1137,14 @@
     const zoomBtn = document.getElementById("btnZoomToggle");
     const panBar = document.getElementById("panBar");
     const panSlider = document.getElementById("panSlider");
-    const remotePanel = document.querySelector(".remote-panel");
+    const workspace = document.querySelector(".workspace");
 
     if (zoomBtn && svgStage && panBar && panSlider) {
       zoomBtn.addEventListener("click", () => {
         const zoomed = svgStage.classList.toggle("is-zoomed");
         zoomBtn.classList.toggle("active", zoomed);
         zoomBtn.setAttribute("aria-pressed", String(zoomed));
-        zoomBtn.textContent = zoomed ? "Vue 1×" : "Zoom 2×";
+        zoomBtn.textContent = zoomed ? "Vue 1×" : "Zoom 2,5×";
         panBar.hidden = !zoomed;
 
         if (zoomed) {
@@ -1101,6 +1165,17 @@
         }
       });
 
+      document.querySelectorAll(".pan-jump").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const pct = Number(btn.dataset.pan);
+          panSlider.value = String(pct);
+          const maxScroll = svgStage.scrollWidth - svgStage.clientWidth;
+          if (maxScroll > 0) {
+            svgStage.scrollLeft = (pct / 100) * maxScroll;
+          }
+        });
+      });
+
       svgStage.addEventListener("scroll", () => {
         const maxScroll = svgStage.scrollWidth - svgStage.clientWidth;
         if (maxScroll > 0) {
@@ -1109,11 +1184,11 @@
       });
     }
 
-    if (remotePanel) {
+    if (workspace) {
       document.querySelectorAll(".mobile-tab").forEach((tab) => {
         tab.addEventListener("click", () => {
           const targetTab = tab.dataset.mobileTab;
-          remotePanel.dataset.activeTab = targetTab;
+          workspace.dataset.activeTab = targetTab;
           document.querySelectorAll(".mobile-tab").forEach((btn) => {
             const isActive = btn.dataset.mobileTab === targetTab;
             btn.classList.toggle("active", isActive);
@@ -1157,12 +1232,14 @@
     });
 
     document.getElementById("brightnessSlider").addEventListener("input", (e) => {
+      if (selectedIds.size === 0) return;
       const val = Number(e.target.value);
       document.getElementById("brightnessReadout").textContent = `${val} %`;
       applyToSelection({ brightness: val });
     });
 
     document.getElementById("contrastSlider").addEventListener("input", (e) => {
+      if (selectedIds.size === 0) return;
       const val = Number(e.target.value);
       document.getElementById("contrastReadout").textContent = `${val} %`;
       applyToSelection({ contrast: val });

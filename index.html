@@ -51,20 +51,20 @@
     </header>
 
     <!-- Grille principale : Visualisation SVG + Télécommande 2,4 GHz -->
-    <main class="workspace">
+    <main class="workspace" data-active-tab="color">
       <!-- Carte Visualisation Façade -->
       <section class="card facade-card" aria-label="Schéma interactif de la façade">
         <div class="facade-toolbar">
           <div class="quick-select-group" role="group" aria-label="Sélection rapide de zones">
             <button type="button" class="chip-btn" data-select="all">Tout</button>
-            <button type="button" class="chip-btn" data-select="none">Aucune</button>
-            <button type="button" class="chip-btn" data-select="central">Corps central (22)</button>
-            <button type="button" class="chip-btn" data-select="gallery">Galerie 4 spots</button>
-            <button type="button" class="chip-btn" data-select="wings">Ailes (20)</button>
+            <button type="button" class="chip-btn" data-select="none"><span class="label-full">Aucune</span><span class="label-short">0</span></button>
+            <button type="button" class="chip-btn" data-select="central"><span class="label-full">Corps central (22)</span><span class="label-short">Centre</span></button>
+            <button type="button" class="chip-btn" data-select="gallery"><span class="label-full">Galerie 4 spots</span><span class="label-short">Galerie</span></button>
+            <button type="button" class="chip-btn" data-select="wings"><span class="label-full">Ailes (20)</span><span class="label-short">Ailes</span></button>
             <button type="button" class="chip-btn" data-select="clocher">Clocher</button>
           </div>
           <div class="selection-tools-row">
-            <button type="button" class="chip-btn zoom-btn" id="btnZoomToggle" aria-pressed="false">Zoom 2×</button>
+            <button type="button" class="chip-btn zoom-btn" id="btnZoomToggle" aria-pressed="false">Zoom 2,5×</button>
             <div class="selection-hint">
               <span id="selectionBadge" class="selection-badge">Aucune sélection</span>
               <span class="hint-key">Cliquer ou glisser : inverser la sélection</span>
@@ -300,11 +300,12 @@
           </svg>
         </div>
 
-        <!-- Barre de panoramique horizontal en mode Zoom 2x -->
+        <!-- Barre de panoramique horizontal en mode Zoom 2,5x -->
         <div class="pan-bar" id="panBar" hidden>
-          <span class="pan-edge">Aile G</span>
+          <button type="button" class="pan-jump" data-pan="0">Aile G</button>
           <input type="range" id="panSlider" min="0" max="100" value="50" aria-label="Déplacer la vue de la façade" />
-          <span class="pan-edge">Aile D</span>
+          <button type="button" class="pan-jump" data-pan="50">Centre</button>
+          <button type="button" class="pan-jump" data-pan="100">Aile D</button>
         </div>
       </section>
 
@@ -334,7 +335,7 @@
       </section>
 
       <!-- Panneau Télécommande 2,4 GHz -->
-      <aside class="card remote-panel" data-active-tab="color" aria-label="Télécommande 2,4 GHz">
+      <aside class="card remote-panel" aria-label="Télécommande 2,4 GHz">
         <div class="remote-header">
           <div>
             <h2>Télécommande 2,4 GHz</h2>
@@ -351,15 +352,23 @@
         </div>
 
         <div class="mobile-tabs" role="tablist" aria-label="Panneaux de contrôle">
-          <button type="button" class="mobile-tab active" data-mobile-tab="color" role="tab" aria-selected="true">Couleur &amp; Lumière</button>
+          <button type="button" class="mobile-tab active" data-mobile-tab="color" role="tab" aria-selected="true">Couleur</button>
+          <button type="button" class="mobile-tab" data-mobile-tab="scenes" role="tab" aria-selected="false">Scènes</button>
           <button type="button" class="mobile-tab" data-mobile-tab="anim" role="tab" aria-selected="false">Animations</button>
+        </div>
+
+        <div class="no-selection-banner" id="noSelectionBanner" hidden>
+          Sélectionnez une ou plusieurs fenêtres sur la façade pour modifier leur couleur ou luminosité.
         </div>
 
         <!-- Sélecteur Couleur RGB + CCT -->
         <div class="control-section" data-tab-panel="color">
           <div class="section-label-row">
             <span class="section-label">Couleur &amp; Blanc (CCT)</span>
-            <span id="colorReadout" class="value-pill">#FFD89B</span>
+            <span class="value-pill color-readout-pill">
+              <span id="colorReadoutSwatch" class="readout-swatch" style="background:#FFD89B;"></span>
+              <span id="colorReadout">#FFD89B</span>
+            </span>
           </div>
 
           <div class="color-picker-layout">
