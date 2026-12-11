@@ -966,6 +966,8 @@
         updateQuickSelectChips(null);
         syncRemoteToSelection();
         if (currentAnim === "static") renderAllStatic();
+      } else {
+        selectGroup("none");
       }
 
       activePointerId = null;
@@ -1109,6 +1111,17 @@
       if (e.target.files && e.target.files[0]) {
         importScenarioJson(e.target.files[0]);
         fileInput.value = "";
+      }
+    });
+
+    document.addEventListener("click", (e) => {
+      if (selectedIds.size === 0) return;
+      if (
+        e.target === document.body ||
+        e.target.classList.contains("app-shell") ||
+        e.target.classList.contains("workspace")
+      ) {
+        selectGroup("none");
       }
     });
   }
