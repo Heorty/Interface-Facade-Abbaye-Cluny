@@ -23,7 +23,6 @@
   let animFrameId = null;
   let animStartTime = performance.now();
   let lastHardwareEmit = 0;
-  let selectionTool = "select"; // "select" | "deselect"
 
   function createDefaultZone(id, label, group, x, y, overrides = {}) {
     return {
@@ -563,7 +562,7 @@
   function selectGroup(groupName) {
     selectedIds.clear();
     if (groupName === "none") {
-      setSelectionTool("select");
+      // sélection vidée
     } else if (groupName === "all") {
       zones.forEach((z) => selectedIds.add(z.id));
     } else if (groupName === "central") {
@@ -585,13 +584,6 @@
     updateQuickSelectChips(groupName);
     syncRemoteToSelection();
     if (currentAnim === "static") renderAllStatic();
-  }
-
-  function setSelectionTool(tool) {
-    selectionTool = tool === "deselect" ? "deselect" : "select";
-    document.querySelectorAll(".mode-btn").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.tool === selectionTool);
-    });
   }
 
   function getSelectionSummary() {
@@ -915,13 +907,11 @@
       const bw = Math.abs(curSvg.x - startSvg.x);
       const bh = Math.abs(curSvg.y - startSvg.y);
 
-      const deselectMode = selectionTool === "deselect" || e.altKey;
       box.setAttribute("x", bx.toFixed(1));
       box.setAttribute("y", by.toFixed(1));
       box.setAttribute("width", bw.toFixed(1));
       box.setAttribute("height", bh.toFixed(1));
       box.setAttribute("visibility", "visible");
-      box.classList.toggle("is-deselect", deselectMode);
 
       const hitIds = new Set();
       zones.forEach((z) => {
@@ -936,21 +926,13 @@
       });
 
       selectedIds.clear();
-      if (deselectMode) {
-        dragBaseSelection.forEach((id) => {
-          if (!hitIds.has(id)) selectedIds.add(id);
-        });
-      } else if (
-        dragBaseSelection.size === zones.size &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.shiftKey
-      ) {
-        hitIds.forEach((id) => selectedIds.add(id));
-      } else {
-        dragBaseSelection.forEach((id) => selectedIds.add(id));
-        hitIds.forEach((id) => selectedIds.add(id));
-      }
+      zones.forEach((z) => {
+        const wasSelected = dragBaseSelection.has(z.id);
+        const isHit = hitIds.has(z.id);
+        if (wasSelected !== isHit) {
+          selectedIds.add(z.id);
+        }
+      });
 
       renderSelectionOutlines();
     });
@@ -978,16 +960,8 @@
         syncRemoteToSelection();
         if (currentAnim === "static") renderAllStatic();
       } else if (downZoneId) {
-        const deselectMode = selectionTool === "deselect" || e.altKey;
-        if (deselectMode) {
-          selectedIds.delete(downZoneId);
-        } else if (e.pointerType !== "mouse" || e.ctrlKey || e.metaKey || e.shiftKey) {
-          if (selectedIds.has(downZoneId)) selectedIds.delete(downZoneId);
-          else selectedIds.add(downZoneId);
-        } else {
-          selectedIds.clear();
-          selectedIds.add(downZoneId);
-        }
+        if (selectedIds.has(downZoneId)) selectedIds.delete(downZoneId);
+        else selectedIds.add(downZoneId);
 
         updateQuickSelectChips(null);
         syncRemoteToSelection();
@@ -1074,10 +1048,6 @@
   function bindEvents() {
     initSvgSelection();
     initMobileControls();
-
-    document.querySelectorAll(".mode-btn").forEach((btn) => {
-      btn.addEventListener("click", () => setSelectionTool(btn.dataset.tool));
-    });
 
     document.querySelectorAll(".chip-btn[data-select]").forEach((btn) => {
       btn.addEventListener("click", () => selectGroup(btn.dataset.select));
