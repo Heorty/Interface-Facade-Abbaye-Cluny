@@ -17,6 +17,15 @@
       </div>
 
       <div class="topbar-actions">
+        <label class="master-power" title="Interrupteur général : tout allumer ou tout éteindre">
+          <span class="master-power-label">Général</span>
+          <input type="checkbox" id="masterPowerSwitch" checked />
+          <span class="power-track master-track">
+            <span class="power-text-on">ON</span>
+            <span class="power-text-off">OFF</span>
+            <span class="power-thumb"></span>
+          </span>
+        </label>
         <div class="hardware-status" id="hardwareStatus" title="Prêt pour liaison ESP32 (simulation locale)">
           <span class="status-led"></span>
           <span class="status-text">2,4 GHz · Simulé</span>

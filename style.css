@@ -99,6 +99,63 @@ body {
   gap: 8px;
 }
 
+/* Interrupteur général (toute la façade + clocher) */
+.master-power {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 4px 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: #F8FAFC;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.master-power-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.master-power input {
+  position: absolute;
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.master-track {
+  width: 62px;
+  height: 28px;
+  padding: 0 8px;
+}
+
+.master-track .power-thumb {
+  top: 3px;
+  left: 3px;
+  width: 22px;
+  height: 22px;
+}
+
+.master-power input:checked + .master-track {
+  background: #10B981;
+}
+
+.master-power input:checked + .master-track .power-text-on {
+  opacity: 1;
+}
+
+.master-power input:checked + .master-track .power-text-off {
+  opacity: 0;
+}
+
+.master-power input:checked + .master-track .power-thumb {
+  transform: translateX(34px);
+}
+
 .hardware-status {
   display: inline-flex;
   align-items: center;
@@ -856,6 +913,15 @@ input[type="range"].range-cct {
   .topbar-actions {
     gap: 6px;
     flex-shrink: 0;
+  }
+
+  .master-power {
+    padding: 2px 3px 2px 8px;
+    gap: 5px;
+  }
+
+  .master-power-label {
+    font-size: 11px;
   }
 
   .brand-subtitle,

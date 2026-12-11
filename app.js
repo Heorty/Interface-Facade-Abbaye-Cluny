@@ -455,6 +455,7 @@
 
     renderAllStatic();
     syncRemoteToSelection();
+    syncMasterPowerSwitch();
     sendCommandToHardware({ type: "preset_config", config: configName });
   }
 
@@ -669,7 +670,31 @@
     });
 
     syncRemoteToSelection();
+    syncMasterPowerSwitch();
     sendCommandToHardware({ type: "zone_update", targets: updatedIds, patch });
+  }
+
+  function syncMasterPowerSwitch() {
+    const masterSwitch = document.getElementById("masterPowerSwitch");
+    if (!masterSwitch) return;
+    masterSwitch.checked = Array.from(zones.values()).some((z) => z.on);
+  }
+
+  function setMasterPower(turnOn) {
+    zones.forEach((z) => {
+      z.on = turnOn;
+    });
+
+    if (!turnOn) {
+      document.querySelectorAll(".config-btn").forEach((btn) => btn.classList.remove("active"));
+    }
+
+    if (currentAnim === "static") {
+      renderAllStatic();
+    }
+    syncRemoteToSelection();
+    syncMasterPowerSwitch();
+    sendCommandToHardware({ type: "master_power", on: turnOn });
   }
 
   /* ========================================================================
@@ -828,6 +853,7 @@
           renderAllStatic();
         }
         syncRemoteToSelection();
+        syncMasterPowerSwitch();
         sendCommandToHardware({ type: "scenario_import", count: zones.size });
       } catch (err) {
         alert("Fichier JSON invalide.");
@@ -1057,6 +1083,10 @@
 
     document.querySelectorAll(".config-btn").forEach((btn) => {
       btn.addEventListener("click", () => applyPresetConfig(btn.dataset.config));
+    });
+
+    document.getElementById("masterPowerSwitch").addEventListener("change", (e) => {
+      setMasterPower(e.target.checked);
     });
 
     document.getElementById("powerSwitch").addEventListener("change", (e) => {
