@@ -58,9 +58,6 @@
           <div class="quick-select-group" role="group" aria-label="Sélection rapide de zones">
             <button type="button" class="chip-btn" data-select="all">Tout</button>
             <button type="button" class="chip-btn" data-select="none"><span class="label-full">Aucune</span><span class="label-short">0</span></button>
-            <button type="button" class="chip-btn" data-select="central"><span class="label-full">Corps central (22)</span><span class="label-short">Centre</span></button>
-            <button type="button" class="chip-btn" data-select="gallery"><span class="label-full">Galerie 4 spots</span><span class="label-short">Galerie</span></button>
-            <button type="button" class="chip-btn" data-select="wings"><span class="label-full">Ailes (20)</span><span class="label-short">Ailes</span></button>
             <button type="button" class="chip-btn" data-select="clocher">Clocher</button>
           </div>
           <div class="selection-tools-row">
@@ -293,6 +290,30 @@
               <polygon points="732,458 746,414 760,458" />
               <polygon points="848,458 862,414 876,458" />
               <polygon points="958,458 972,412 986,458" />
+            </g>
+
+            <!-- Boutons de sélection rapide par portion sur la maquette -->
+            <g id="portionButtonsLayer" aria-label="Sélection rapide par portion de façade">
+              <g class="svg-zone-btn" data-portion="left" tabindex="0" role="button" aria-label="Sélectionner l'Aile Gauche (10 fenêtres)">
+                <rect class="svg-zone-pill" x="152" y="486" width="176" height="60" rx="14" />
+                <text class="svg-zone-label" x="240" y="516" text-anchor="middle" dominant-baseline="central">Aile G</text>
+              </g>
+              <g class="svg-zone-btn" data-portion="central-left" tabindex="0" role="button" aria-label="Sélectionner le Centre Gauche (9 fenêtres)">
+                <rect class="svg-zone-pill" x="338" y="486" width="252" height="60" rx="14" />
+                <text class="svg-zone-label" x="464" y="516" text-anchor="middle" dominant-baseline="central">Centre G</text>
+              </g>
+              <g class="svg-zone-btn" data-portion="gallery" tabindex="0" role="button" aria-label="Sélectionner la Galerie centrale (4 spots)">
+                <rect class="svg-zone-pill" x="600" y="486" width="120" height="60" rx="14" />
+                <text class="svg-zone-label" x="660" y="516" text-anchor="middle" dominant-baseline="central">Galerie</text>
+              </g>
+              <g class="svg-zone-btn" data-portion="central-right" tabindex="0" role="button" aria-label="Sélectionner le Centre Droit (9 fenêtres)">
+                <rect class="svg-zone-pill" x="730" y="486" width="252" height="60" rx="14" />
+                <text class="svg-zone-label" x="856" y="516" text-anchor="middle" dominant-baseline="central">Centre D</text>
+              </g>
+              <g class="svg-zone-btn" data-portion="right" tabindex="0" role="button" aria-label="Sélectionner l'Aile Droite (10 fenêtres)">
+                <rect class="svg-zone-pill" x="992" y="486" width="176" height="60" rx="14" />
+                <text class="svg-zone-label" x="1080" y="516" text-anchor="middle" dominant-baseline="central">Aile D</text>
+              </g>
             </g>
 
             <!-- Rectangle de sélection par cliquer-glisser -->

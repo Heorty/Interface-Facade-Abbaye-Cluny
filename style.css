@@ -458,6 +458,53 @@ body {
   cursor: pointer;
 }
 
+/* Boutons de sélection rapide par portion sur la maquette SVG */
+.svg-zone-btn {
+  cursor: pointer;
+  outline: none;
+}
+
+.svg-zone-pill {
+  fill: rgba(255, 255, 255, 0.92);
+  stroke: #CBD5E1;
+  stroke-width: 2;
+  transition: fill 0.15s ease, stroke 0.15s ease;
+}
+
+.svg-zone-label {
+  fill: #0F172A;
+  font-family: "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
+  font-size: 24px;
+  font-weight: 700;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.svg-zone-btn:hover .svg-zone-pill {
+  fill: #EFF6FF;
+  stroke: #2563EB;
+}
+
+.svg-zone-btn.is-partial .svg-zone-pill {
+  fill: #EFF6FF;
+  stroke: #2563EB;
+  stroke-width: 2.5;
+}
+
+.svg-zone-btn.is-partial .svg-zone-label {
+  fill: #1D4ED8;
+}
+
+.svg-zone-btn.is-active .svg-zone-pill {
+  fill: #1D4ED8;
+  stroke: #1D4ED8;
+}
+
+.svg-zone-btn.is-active .svg-zone-label {
+  fill: #FFFFFF;
+}
+
 /* Barre des configurations par défaut */
 .presets-bar {
   display: flex;

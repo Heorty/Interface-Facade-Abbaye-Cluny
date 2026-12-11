@@ -656,6 +656,43 @@
     };
   }
 
+  function getPortionZoneIds(portion) {
+    const ids = [];
+    zones.forEach((z) => {
+      if (portion === "left" && z.group === "left") ids.push(z.id);
+      else if (portion === "central-left" && z.id.startsWith("CL")) ids.push(z.id);
+      else if (portion === "gallery" && z.group === "gallery") ids.push(z.id);
+      else if (portion === "central-right" && z.id.startsWith("CR")) ids.push(z.id);
+      else if (portion === "right" && z.group === "right") ids.push(z.id);
+    });
+    return ids;
+  }
+
+  function updatePortionButtons() {
+    document.querySelectorAll(".svg-zone-btn").forEach((btn) => {
+      const ids = getPortionZoneIds(btn.dataset.portion);
+      const selectedCount = ids.filter((id) => selectedIds.has(id)).length;
+      const isAll = ids.length > 0 && selectedCount === ids.length;
+      const isPartial = selectedCount > 0 && selectedCount < ids.length;
+      btn.classList.toggle("is-active", isAll);
+      btn.classList.toggle("is-partial", isPartial);
+      btn.setAttribute("aria-pressed", String(isAll));
+    });
+  }
+
+  function togglePortion(portion) {
+    const ids = getPortionZoneIds(portion);
+    if (ids.length === 0) return;
+    const allSelected = ids.every((id) => selectedIds.has(id));
+    ids.forEach((id) => {
+      if (allSelected) selectedIds.delete(id);
+      else selectedIds.add(id);
+    });
+    updateQuickSelectChips(null);
+    syncRemoteToSelection();
+    if (currentAnim === "static") renderAllStatic();
+  }
+
   function renderSelectionOutlines() {
     zoneElements.forEach((els, id) => {
       els.outline.setAttribute("opacity", selectedIds.has(id) ? "1" : "0");
@@ -665,6 +702,7 @@
     if (remotePanel) {
       remotePanel.classList.toggle("is-no-selection", selectedIds.size === 0);
     }
+    updatePortionButtons();
   }
 
   function updateQuickSelectChips(activeGroup = null) {
@@ -698,6 +736,7 @@
     const summary = getSelectionSummary();
     badge.textContent = summary.badge;
     targetLabel.textContent = summary.target;
+    updatePortionButtons();
 
     const isEmpty = !summary.ref;
     if (remotePanel) remotePanel.classList.toggle("is-no-selection", isEmpty);
@@ -1021,6 +1060,7 @@
     }
 
     svg.addEventListener("pointerdown", (e) => {
+      if (e.target.closest(".svg-zone-btn")) return;
       if (e.pointerType === "mouse" && e.button !== 0) return;
       if (activePointerId !== null) return;
 
@@ -1116,6 +1156,20 @@
 
     svg.addEventListener("pointerup", (e) => finishPointer(e, false));
     svg.addEventListener("pointercancel", (e) => finishPointer(e, true));
+
+    // Boutons de sélection rapide par portion sur la maquette SVG
+    document.querySelectorAll(".svg-zone-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        togglePortion(btn.dataset.portion);
+      });
+      btn.addEventListener("keydown", (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        e.stopPropagation();
+        togglePortion(btn.dataset.portion);
+      });
+    });
 
     // Accessibilité clavier sur les éléments SVG
     svg.addEventListener("keydown", (e) => {
